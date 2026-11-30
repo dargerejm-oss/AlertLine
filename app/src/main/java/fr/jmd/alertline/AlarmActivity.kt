@@ -1,0 +1,122 @@
+package fr.jmd.alertline
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Écran d'alarme plein écran : clignote en rouge/noir, son qui boucle, vibration, jusqu'à arrêt. */
+class AlarmActivity : Activity() {
+
+    private var player: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var flashOn = false
+    private lateinit var root: LinearLayout
+    private var visual = true
+    private val flash = object : Runnable {
+        override fun run() {
+            if (visual) {
+                flashOn = !flashOn
+                root.setBackgroundColor(if (flashOn) Color.RED else Color.BLACK)
+            }
+            handler.postDelayed(this, 400)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true); setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val name = intent.getStringExtra("name") ?: "Alerte"
+        val count = intent.getIntExtra("count", 0)
+        val threshold = intent.getIntExtra("threshold", 0)
+        val ruleId = intent.getLongExtra("ruleId", 0L)
+        val sound = intent.getBooleanExtra("sound", true)
+        visual = intent.getBooleanExtra("visual", true)
+
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+            setBackgroundColor(if (visual) Color.RED else Color.DKGRAY)
+        }
+        root.addView(TextView(this).apply {
+            text = "⚠ ALERTE"; textSize = 40f; setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        })
+        root.addView(TextView(this).apply {
+            text = name; textSize = 32f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(0, 32, 0, 16)
+        })
+        root.addView(TextView(this).apply {
+            text = "$count notifications LINE (seuil : $threshold)"
+            textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        })
+        root.addView(Button(this).apply {
+            text = "ARRÊTER L'ALARME"; textSize = 22f
+            setOnClickListener { stopAndClose(ruleId) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 160).apply { topMargin = 96 })
+        setContentView(root)
+
+        if (visual) handler.post(flash)
+        if (sound) startSound()
+        startVibration()
+    }
+
+    private fun startSound() {
+        val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        player = MediaPlayer().apply {
+            setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            setDataSource(this@AlarmActivity, uri)
+            isLooping = true
+            prepare()
+            start()
+        }
+    }
+
+    private fun startVibration() {
+        val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        val pattern = longArrayOf(0, 800, 400, 800, 400)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vib.vibrate(VibrationEffect.createWaveform(pattern, 0))
+        } else {
+            @Suppress("DEPRECATION") vib.vibrate(pattern, 0)
+        }
+    }
+
+    private fun stopAndClose(ruleId: Long) {
+        Alarm.cancel(this, ruleId)
+        finish()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(flash)
+        player?.runCatching { stop(); release() }
+        player = null
+        (getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.cancel()
+        super.onDestroy()
+    }
+}
