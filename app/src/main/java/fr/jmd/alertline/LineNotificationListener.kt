@@ -8,7 +8,7 @@ import java.util.Calendar
 /**
  * Écoute les notifications de LINE. Pour chaque règle active (jour/heure) dont le nom
  * apparaît dans le titre ou le texte, incrémente le compteur du jour et déclenche
- * l'alarme dès que le nombre DÉPASSE le seuil.
+ * l'alarme dès que le nombre ATTEINT le seuil.
  */
 class LineNotificationListener : NotificationListenerService() {
 
@@ -31,7 +31,7 @@ class LineNotificationListener : NotificationListenerService() {
         for (rule in Store.rules(this)) {
             if (!rule.isActiveAt(now) || !rule.matches(haystack)) continue
             val count = Store.increment(this, rule.id, day)
-            if (count > rule.threshold && Store.markAlerted(this, rule.id, day)) {
+            if (count >= rule.threshold && Store.markAlerted(this, rule.id, day)) {
                 Alarm.fire(this, rule, count)
             }
         }

@@ -73,9 +73,12 @@ class AlarmActivity : Activity() {
             textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         })
         root.addView(Button(this).apply {
-            text = "ARRÊTER L'ALARME"; textSize = 22f
+            text = "ARRÊTER L'ALARME"; textSize = 28f; setAllCaps(false)
+            setTextColor(Color.rgb(198, 40, 40)); setTypeface(null, Typeface.BOLD)
+            background = Ui.rounded(this@AlarmActivity, Color.WHITE, 24f)
             setOnClickListener { stopAndClose(ruleId) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 160).apply { topMargin = 96 })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 150))
+            .apply { topMargin = Ui.dp(this@AlarmActivity, 40) })
         setContentView(root)
 
         if (visual) handler.post(flash)

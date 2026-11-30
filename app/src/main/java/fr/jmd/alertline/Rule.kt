@@ -11,7 +11,7 @@ data class Rule(
     val id: Long,
     var name: String,
     var match: String,          // texte cherché dans le titre/texte de la notification LINE (expéditeur ou destinataire)
-    var threshold: Int,         // alarme quand le nombre de notifications DÉPASSE ce seuil
+    var threshold: Int,         // alarme dès que le nombre de notifications ATTEINT ce seuil
     var days: Int,              // bitmask : bit 0 = lundi ... bit 6 = dimanche
     var startMin: Int,          // minutes depuis minuit
     var endMin: Int,
@@ -71,14 +71,22 @@ object Store {
         val raw = prefs(ctx).getString(KEY_RULES, null)
         if (raw == null) {
             val default = listOf(
-                Rule(1, "Pétanque", "pétanque", 20, Rule.DEFAULT_MONDAY, 7 * 60, 15 * 60,
+                Rule(1, "Pétanque", "pétanque", 10, Rule.DEFAULT_MONDAY, 6 * 60, 15 * 60,
                     sound = true, visual = true, enabled = true)
             )
             saveRules(ctx, default)
             return default.toMutableList()
         }
         val arr = JSONArray(raw)
-        return MutableList(arr.length()) { Rule.fromJson(arr.getJSONObject(it)) }
+        val list = MutableList(arr.length()) { Rule.fromJson(arr.getJSONObject(it)) }
+        // Ancienne alerte par défaut jamais modifiée (seuil 20, 7h-15h) : passe au réglage voulu (10, 6h-15h)
+        if (list.size == 1 && list[0].id == 1L && list[0].name == "Pétanque" &&
+            list[0].threshold == 20 && list[0].startMin == 7 * 60 && list[0].endMin == 15 * 60) {
+            list[0].threshold = 10
+            list[0].startMin = 6 * 60
+            saveRules(ctx, list)
+        }
+        return list
     }
 
     fun saveRules(ctx: Context, list: List<Rule>) {
