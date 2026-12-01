@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="dicter"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_dicter">
+        <intent
+            android:action="fr.jmd.alertline.DICTER"
+            android:targetPackage="fr.jmd.alertline"
+            android:targetClass="fr.jmd.alertline.MainActivity" />
+    </shortcut>
+</shortcuts>

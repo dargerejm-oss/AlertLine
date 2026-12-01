@@ -112,6 +112,10 @@ class MainActivity : Activity() {
         )
 
         body.addView(
+            Ui.button(this, "⚙  VACANCES, RÉSUMÉ, ACCUEIL…", Ui.GRAY, 16f) { settingsDialog() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, "💾  SAUVEGARDER / RESTAURER MES ALERTES", Ui.GRAY, 16f) { backupDialog() },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
@@ -125,6 +129,8 @@ class MainActivity : Activity() {
         body.addView(list)
 
         setContentView(scroll)
+        // Lancé par le raccourci « Dicter une alerte » (appui long sur l'icône ou bouton d'accueil)
+        if (intent?.action == "fr.jmd.alertline.DICTER") h.post { startVoice() }
     }
 
     override fun onResume() {
@@ -139,6 +145,7 @@ class MainActivity : Activity() {
         }
         h.post(tick)
         Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
+        if (Store.summaryOn(this)) Summary.schedule(this)
     }
 
     override fun onPause() {
@@ -250,6 +257,15 @@ class MainActivity : Activity() {
         val today = Store.today()
         val now = Calendar.getInstance()
         val rules = Store.rules(this)
+        if (Store.paused(this)) {
+            val until = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE).format(java.util.Date(Store.pausedUntil(this)))
+            val c = Ui.card(this)
+            c.addView(Ui.label(this, "🏖 MODE VACANCES jusqu'au $until : aucune alarme", 18f, Ui.RED, true))
+            c.addView(Ui.button(this, "REPRENDRE MAINTENANT", Ui.GREEN, 16f) {
+                Store.setPausedUntil(this, 0L); refresh()
+            }, LinearLayout.LayoutParams(MATCH, d(52)).apply { topMargin = d(6) })
+            list.addView(c)
+        }
         if (rules.isEmpty()) {
             list.addView(Ui.label(this, "Aucune alerte. Appuie sur « AJOUTER UNE ALERTE ».", 16f, Ui.GRAY))
             return
@@ -340,6 +356,8 @@ class MainActivity : Activity() {
             cell("TESTER", Ui.ORANGE, false) { Alarm.fire(this, rule, rule.threshold) }
             cell("SUPPRIMER", Ui.RED, true) { confirmDelete(rule) }
             card.addView(row)
+            card.addView(Ui.button(this, "✔  VÉRIFIER QUE CETTE ALERTE VA SONNER", Ui.GRAY, 14f) { Verify.show(this, rule) },
+                LinearLayout.LayoutParams(MATCH, d(52)).apply { topMargin = d(8) })
 
             list.addView(card)
         }
@@ -394,6 +412,71 @@ class MainActivity : Activity() {
     }
 
     private val REQ_VOICE = 21
+
+    /** Vacances, bannière quand l'écran est allumé, résumé du soir, bouton d'accueil. */
+    private fun settingsDialog() {
+        val until = Store.pausedUntil(this)
+        val items = arrayOf(
+            "🏖 Mode vacances : " + if (Store.paused(this)) "EN COURS (toucher pour changer)" else "désactivé",
+            "📲 Écran déjà allumé : " + if (Store.softWhenAwake(this)) "bannière seule" else "alarme complète",
+            "🌙 Résumé du soir (20 h) : " + if (Store.summaryOn(this)) "activé" else "désactivé",
+            "📌 Mettre « Dicter une alerte » sur l'écran d'accueil"
+        )
+        AlertDialog.Builder(this).setTitle("Réglages")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> pickVacation()
+                    1 -> { Store.setSoftWhenAwake(this, !Store.softWhenAwake(this)); settingsDialog() }
+                    2 -> {
+                        val on = !Store.summaryOn(this)
+                        Store.setSummaryOn(this, on)
+                        if (on) Summary.schedule(this) else Summary.cancel(this)
+                        settingsDialog()
+                    }
+                    3 -> pinDictate()
+                }
+            }
+            .setNegativeButton("Fermer", null).show()
+    }
+
+    private fun pickVacation() {
+        val day = 24L * 3600_000L
+        val opts = listOf("Désactiver (reprendre)" to 0L, "Jusqu'à demain matin" to -1L,
+            "3 jours" to 3 * day, "1 semaine" to 7 * day, "2 semaines" to 14 * day, "1 mois" to 30 * day)
+        AlertDialog.Builder(this).setTitle("Pas d'alarme pendant :")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, i ->
+                val v = opts[i].second
+                val t = when {
+                    v == 0L -> 0L
+                    v < 0L -> Calendar.getInstance().apply {
+                        add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 0)
+                    }.timeInMillis
+                    else -> System.currentTimeMillis() + v
+                }
+                Store.setPausedUntil(this, t)
+                refresh()
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    /** Demande à Android de poser un bouton « Dicter une alerte » sur l'écran d'accueil. */
+    private fun pinDictate() {
+        try {
+            val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
+            if (!sm.isRequestPinShortcutSupported) {
+                android.widget.Toast.makeText(this, "Appuyez longuement sur l'icône AlertLine : « Dicter une alerte »", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            val info = android.content.pm.ShortcutInfo.Builder(this, "dicter_epingle")
+                .setShortLabel("Dicter alerte")
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher))
+                .setIntent(Intent(this, MainActivity::class.java).setAction("fr.jmd.alertline.DICTER"))
+                .build()
+            sm.requestPinShortcut(info, null)
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Appuyez longuement sur l'icône AlertLine : « Dicter une alerte »", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     /** Dictée : l'écran de reconnaissance vocale de Google s'ouvre, on dit la phrase. */
     private fun startVoice() {

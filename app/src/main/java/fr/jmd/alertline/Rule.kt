@@ -24,7 +24,8 @@ data class Rule(
     var ringtone: String = "",                  // son de l'alarme choisi ; vide = son d'alarme par défaut
     var vibrate: Boolean = true,                // vibration
     var flash: Boolean = false,                 // lampe torche qui clignote
-    var rampVolume: Boolean = true              // le volume monte doucement
+    var rampVolume: Boolean = true,             // le volume monte doucement
+    var readAloud: Boolean = true               // lit le message à voix haute
 ) {
     /**
      * Le mot-clé est-il dans cette notification ?
@@ -97,7 +98,7 @@ data class Rule(
         .put("muted", JSONArray(mutedApps))
         .put("scope", scope)
         .put("ringtone", ringtone)
-        .put("vibrate", vibrate).put("flash", flash).put("ramp", rampVolume)
+        .put("vibrate", vibrate).put("flash", flash).put("ramp", rampVolume).put("read", readAloud)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
@@ -115,7 +116,8 @@ data class Rule(
             ringtone = o.optString("ringtone", ""),
             vibrate = o.optBoolean("vibrate", true),
             flash = o.optBoolean("flash", false),
-            rampVolume = o.optBoolean("ramp", true)
+            rampVolume = o.optBoolean("ramp", true),
+            readAloud = o.optBoolean("read", true)
         )
 
         const val SCOPE_PARTOUT = "partout"
@@ -336,6 +338,24 @@ object Store {
             saveRules(ctx, list)
             list.size
         } catch (e: Exception) { -1 }
+    }
+
+    /** Mode vacances : aucune alerte ne compte ni ne sonne jusqu'à cette date (0 = pas de pause). */
+    fun pausedUntil(ctx: Context): Long = prefs(ctx).getLong("paused_until", 0L)
+    fun setPausedUntil(ctx: Context, t: Long) { prefs(ctx).edit().putLong("paused_until", t).apply() }
+    fun paused(ctx: Context): Boolean = pausedUntil(ctx) > System.currentTimeMillis()
+
+    /** Écran déjà allumé et déverrouillé : bannière seule au lieu de l'alarme plein écran. */
+    fun softWhenAwake(ctx: Context): Boolean = prefs(ctx).getBoolean("soft_awake", false)
+    fun setSoftWhenAwake(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("soft_awake", on).apply() }
+
+    /** Résumé du soir à 20 h. */
+    fun summaryOn(ctx: Context): Boolean = prefs(ctx).getBoolean("summary_on", false)
+    fun setSummaryOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("summary_on", on).apply() }
+
+    fun dayOf(t: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = t }
+        return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
     }
 
     /** Ignore une appli pour une alerte, ou la remet dans la surveillance. */

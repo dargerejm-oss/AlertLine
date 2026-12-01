@@ -24,6 +24,7 @@ class LineNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return   // pas les notifications d'AlertLine elles-mêmes
+        if (Store.paused(this)) return               // mode vacances : on ne compte rien
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()

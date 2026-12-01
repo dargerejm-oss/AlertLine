@@ -52,6 +52,7 @@ object Alarm {
             putExtra("vibrate", rule.vibrate)
             putExtra("flash", rule.flash)
             putExtra("ramp", rule.rampVolume)
+            putExtra("read", rule.readAloud)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pi = PendingIntent.getActivity(
@@ -74,7 +75,11 @@ object Alarm {
         ctx.getSystemService(NotificationManager::class.java)
             .notify(rule.id.toInt(), notif)
         // Lance directement l'écran d'alarme si possible (sinon la notification plein écran suffit)
-        try { ctx.startActivity(intent) } catch (_: Exception) {}
+        // Option : si l'écran est déjà allumé et déverrouillé, la bannière suffit
+        val awake = Store.softWhenAwake(ctx) &&
+                ctx.getSystemService(android.os.PowerManager::class.java).isInteractive &&
+                !ctx.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        if (!awake) try { ctx.startActivity(intent) } catch (_: Exception) {}
     }
 
     fun cancel(ctx: Context, ruleId: Long) {

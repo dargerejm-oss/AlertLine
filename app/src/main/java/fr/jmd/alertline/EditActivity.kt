@@ -276,6 +276,10 @@ class EditActivity : Activity() {
         // Son de cette alerte
         btnRingtone = Ui.button(this, sonLabel(), Ui.BLUE, 16f) { pickRingtone() }
         body.addView(btnRingtone, LinearLayout.LayoutParams(MATCH, d(56)).apply { topMargin = d(8) })
+        val readSw = Switch(this).apply {
+            text = "Lire le message à voix haute"; textSize = 18f; isChecked = existing?.readAloud ?: true
+            setPadding(0, d(10), 0, d(10))
+        }
         val vibrate = Switch(this).apply {
             text = "Vibration"; textSize = 18f; isChecked = existing?.vibrate ?: true
             setPadding(0, d(10), 0, d(10))
@@ -288,7 +292,21 @@ class EditActivity : Activity() {
             text = "Le volume monte doucement"; textSize = 18f; isChecked = existing?.rampVolume ?: true
             setPadding(0, d(10), 0, d(10))
         }
+        // Profils : un appui règle toutes les cases
+        body.addView(Ui.label(this, "Profil rapide :", 14f, Ui.GRAY))
+        val profRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun prof(text: String, color: Int, last: Boolean, s: Boolean, r: Boolean, v: Boolean, e: Boolean, f: Boolean, rd: Boolean) {
+            profRow.addView(Ui.button(this, text, color, 15f) {
+                sound.isChecked = s; ramp.isChecked = r; vibrate.isChecked = v
+                visual.isChecked = e; flash.isChecked = f; readSw.isChecked = rd
+            }, LinearLayout.LayoutParams(0, d(56), 1f).apply { if (!last) rightMargin = d(6) })
+        }
+        prof("🤫 Discret", Ui.GRAY, false, false, false, true, false, false, false)
+        prof("🔊 Fort", Ui.RED, false, true, true, true, true, true, true)
+        prof("🌙 Nuit", Ui.BLUE, true, false, false, true, true, true, false)
+        body.addView(profRow)
         body.addView(sound)
+        body.addView(readSw)
         body.addView(ramp)
         body.addView(vibrate)
         body.addView(visual)
@@ -308,7 +326,7 @@ class EditActivity : Activity() {
         // Boutons
         body.addView(
             Ui.button(this, "ENREGISTRER", Ui.GREEN, 22f) {
-                save(sound.isChecked, visual.isChecked, enabled.isChecked, vibrate.isChecked, flash.isChecked, ramp.isChecked)
+                save(sound.isChecked, visual.isChecked, enabled.isChecked, vibrate.isChecked, flash.isChecked, ramp.isChecked, readSw.isChecked)
             },
             LinearLayout.LayoutParams(MATCH, d(72)).apply { topMargin = d(24) }
         )
@@ -472,7 +490,7 @@ class EditActivity : Activity() {
         ).show()
     }
 
-    private fun save(sound: Boolean, visual: Boolean, enabled: Boolean, vibrate: Boolean, flash: Boolean, ramp: Boolean) {
+    private fun save(sound: Boolean, visual: Boolean, enabled: Boolean, vibrate: Boolean, flash: Boolean, ramp: Boolean, readAloud: Boolean) {
         val match = etMatch.text.toString().trim()
         when {
             match.isEmpty() -> return toast("Écris le nom du contact, du groupe ou de l'expéditeur (étape 1)")
@@ -487,12 +505,12 @@ class EditActivity : Activity() {
             threshold = threshold, days = days, startMin = startMin, endMin = endMin,
             sound = sound, visual = visual, enabled = enabled, app = app,
             mutedApps = existing?.mutedApps ?: emptyList(), scope = scope, ringtone = ringtone,
-            vibrate = vibrate, flash = flash, rampVolume = ramp
+            vibrate = vibrate, flash = flash, rampVolume = ramp, readAloud = readAloud
         )
         all.removeAll { it.id == rule.id }
         all.add(rule)
         Store.saveRules(this, all)
-        finish()
+        Verify.show(this, rule) { finish() }   // vérification : l'alarme va-t-elle vraiment sonner ?
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()

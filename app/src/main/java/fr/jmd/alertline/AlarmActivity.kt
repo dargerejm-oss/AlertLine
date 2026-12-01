@@ -40,6 +40,7 @@ class AlarmActivity : Activity() {
     private var vibrate = true
     private var flashOpt = false
     private var rampOpt = true
+    private var readAloud = true
     private var camId: String? = null
     private var torchOn = false
     private var vol = 0.3f
@@ -89,6 +90,7 @@ class AlarmActivity : Activity() {
         vibrate = intent.getBooleanExtra("vibrate", true)
         flashOpt = intent.getBooleanExtra("flash", false)
         rampOpt = intent.getBooleanExtra("ramp", true)
+        readAloud = intent.getBooleanExtra("read", true)
         if (!rampOpt) vol = 1f
 
         root = LinearLayout(this).apply {
@@ -131,11 +133,9 @@ class AlarmActivity : Activity() {
         setContentView(root)
 
         if (visual) handler.post(flash)
-        if (sound) {
-            maxAlarmVolume()
-            startSound()
-            speak("Alarme $name. $count notifications.")
-        }
+        if (sound || readAloud) maxAlarmVolume()
+        if (sound) startSound()
+        if (readAloud) speak("Alarme $name. " + detail.ifEmpty { "$count notifications." })
         if (vibrate) startVibration()
         if (flashOpt) handler.post(torch)
         scheduleRepeat(ruleId, REPEAT_MS)   // l'alarme revient dans 2 min si personne n'arrête
