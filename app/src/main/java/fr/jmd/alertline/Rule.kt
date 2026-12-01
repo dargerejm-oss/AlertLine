@@ -238,6 +238,9 @@ object Store {
         prefs(ctx).edit().putLong("listener_connected", System.currentTimeMillis()).apply()
     }
     fun connectedAt(ctx: Context): Long = prefs(ctx).getLong("listener_connected", 0L)
+    fun markDisconnected(ctx: Context) {
+        prefs(ctx).edit().putLong("listener_connected", 0L).apply()
+    }
 
     /** Diagnostic : chaque notification reçue, même sans correspondance (40 dernières). */
     fun addRaw(ctx: Context, pkg: String, title: String, text: String) {

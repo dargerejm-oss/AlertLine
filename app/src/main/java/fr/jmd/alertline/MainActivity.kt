@@ -147,9 +147,21 @@ class MainActivity : Activity() {
     private fun refreshPerms() {
         perms.removeAllViews()
         val pkg = Uri.parse("package:$packageName")
+        val connected = Store.connectedAt(this) > 0L
         val items = listOf(
             Perm("Accès aux notifications des applis", listenerOk()) {
                 openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            },
+            Perm("Service d'écoute démarré par Android", connected) {
+                try {
+                    android.service.notification.NotificationListenerService.requestRebind(
+                        android.content.ComponentName(this, LineNotificationListener::class.java))
+                    android.widget.Toast.makeText(this,
+                        "Demande envoyée. Reviens dans quelques secondes et rouvre l'écran.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
             },
             Perm("Autoriser les notifications", notifOk()) {
                 if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -164,7 +176,8 @@ class MainActivity : Activity() {
         val missing = items.filter { !it.ok }
         if (missing.isEmpty()) {
             val c = Ui.card(this)
-            c.addView(Ui.label(this, "✅ Tout est prêt : AlertLine surveille tes applis", 17f, Ui.GREEN, true))
+            c.addView(Ui.label(this, "✅ Service connecté : AlertLine reçoit les notifications", 17f, Ui.GREEN, true))
+            c.addView(Ui.label(this, gmailStatus(), 15f, Ui.TEXT))
             perms.addView(c)
             return
         }
@@ -189,6 +202,14 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(4); bottomMargin = d(8) }
             )
         }
+    }
+
+    /** Ce que l'application a reçu de Gmail (depuis le journal). */
+    private fun gmailStatus(): String {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
+        val gmail = Store.rawLog(this).filter { it.optString("p") == Rule.GMAIL_PACKAGE }
+        if (gmail.isEmpty()) return "⚠ Aucune notification Gmail reçue pour l'instant. Envoie un mail depuis un autre compte pour tester."
+        return "Gmail : dernière notification reçue le ${fmt.format(java.util.Date(gmail.first().optLong("t")))} (${gmail.size} dans le journal)."
     }
 
     // ---------- Liste des alertes ----------
@@ -323,7 +344,8 @@ class MainActivity : Activity() {
             "Service d'écoute : JAMAIS connecté par Android.\nL'accès aux notifications n'est pas actif (ou bloqué). Les notifications ne peuvent pas arriver."
         else "Service d'écoute : connecté le ${fmt.format(java.util.Date(c))}."
         val raw = Store.rawLog(this)
-        val body = if (raw.isEmpty()) "\n\nAucune notification reçue par l'application."
+        val gm = raw.count { it.optString("p") == Rule.GMAIL_PACKAGE }
+        val body = "\n\nNotifications Gmail reçues (journal) : $gm\n" + if (raw.isEmpty()) "\n\nAucune notification reçue par l'application."
         else "\n\nDernières notifications reçues (même sans correspondance) :\n\n" + raw.joinToString("\n\n") { o ->
             "${fmt.format(java.util.Date(o.optLong("t")))} · ${Rule.appLabel(this, o.optString("p"))}\n" +
             "${o.optString("title")} : ${o.optString("text")}"

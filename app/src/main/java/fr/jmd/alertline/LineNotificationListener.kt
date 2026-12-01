@@ -17,6 +17,11 @@ class LineNotificationListener : NotificationListenerService() {
         Store.markConnected(this)
     }
 
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        Store.markDisconnected(this)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return   // pas les notifications d'AlertLine elles-mêmes
         val extras = sbn.notification.extras
