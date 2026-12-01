@@ -24,12 +24,15 @@ class LineNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return   // pas les notifications d'AlertLine elles-mêmes
-        if (Store.paused(this)) return               // mode vacances : on ne compte rien
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val haystack = "$title $text $big"
+        val detail0 = listOf(title, text).filter { it.isNotBlank() }.joinToString(" : ").take(160)
+        if (Store.paused(this)) {   // mode vacances : on ne compte rien, sauf les VIP
+            vipCheck(sbn, title, detail0)
+            return
+        }
         Store.addRaw(this, sbn.packageName, title, "$text $big")
         // Anniversaire annoncé par Facebook : on le renforce par une notification bien visible
         if (sbn.packageName.startsWith("com.facebook") && Store.fbBirthdayOn(this)) {
@@ -43,6 +46,7 @@ class LineNotificationListener : NotificationListenerService() {
         seen.add(uniqueKey)
         Store.saveSeenKeys(this, seen)
 
+        vipCheck(sbn, title, detail0, alreadySeen = true)
         val now = Calendar.getInstance()
         val day = Store.today()
         val pkg = sbn.packageName
@@ -63,4 +67,20 @@ class LineNotificationListener : NotificationListenerService() {
         }
     }
 
+    /** Un VIP écrit : l'alarme sonne toujours (vacances, nuit, horaires ignorés). */
+    private fun vipCheck(sbn: StatusBarNotification, title: String, detail: String, alreadySeen: Boolean = false) {
+        val vip = Store.matchVip(this, title) ?: return
+        if (!alreadySeen) {
+            val key = "${sbn.key}#${sbn.postTime}"
+            val seen = Store.seenKeys(this)
+            if (key in seen) return
+            seen.add(key); Store.saveSeenKeys(this, seen)
+        }
+        val rule = Rule(VIP_ID, "⭐ $vip", vip, 1, 127, 0, 1439, true, true, true)
+        Store.addAlarmLog(this, rule.name, 1, sbn.packageName, detail)
+        Alarm.photo = Alarm.photoFor(this, sbn.notification, title)
+        Alarm.fire(this, rule, 1, sbn.packageName, detail)
+    }
+
+    companion object { const val VIP_ID = 9_000_001L }
 }

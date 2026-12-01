@@ -140,6 +140,7 @@ class MainActivity : Activity() {
         h.post(tick)
         Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
         if (Store.summaryOn(this)) Summary.schedule(this)
+        if (Store.selfTestOn(this)) SelfTest.schedule(this)
         if ((Store.birthdayOn(this) && Birthday.hasPermission(this)) || Store.personalDates(this).isNotEmpty()) Birthday.schedule(this)
     }
 
@@ -481,7 +482,12 @@ class MainActivity : Activity() {
             "🎂 Anniversaires de mes contacts (9 h) : " + if (Store.birthdayOn(this)) "activé" else "désactivé",
             "🎂 Renforcer les anniversaires Facebook : " + if (Store.fbBirthdayOn(this)) "activé" else "désactivé",
             "🎂 Voir les prochains anniversaires",
-            "📅 Mes dates personnelles (${Store.personalDates(this).size})"
+            "📅 Mes dates personnelles (${Store.personalDates(this).size})",
+            "⭐ Contacts VIP (${Store.vips(this).size}) : sonnent toujours",
+            "🧪 Test automatique du lundi : " + if (Store.selfTestOn(this)) "activé" else "désactivé",
+            "🧪 Tester maintenant" + Store.lastSelfTest(this).let { (t, ok) ->
+                if (t == 0L) "" else " (dernier : " + java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE).format(t) + if (ok) " ✅)" else " ❌)"
+            }
         )
         AlertDialog.Builder(this).setTitle("Réglages")
             .setItems(items) { _, i ->
@@ -500,6 +506,21 @@ class MainActivity : Activity() {
                     6 -> AlertDialog.Builder(this).setTitle("Prochains anniversaires")
                         .setMessage(Birthday.describeUpcoming(this)).setPositiveButton("OK", null).show()
                     7 -> personalDatesDialog()
+                    8 -> vipDialog()
+                    9 -> {
+                        val on = !Store.selfTestOn(this)
+                        Store.setSelfTestOn(this, on)
+                        if (on) SelfTest.schedule(this) else SelfTest.cancel(this)
+                        settingsDialog()
+                    }
+                    10 -> {
+                        val p = SelfTest.run(this, false)
+                        AlertDialog.Builder(this).setTitle(if (p.isEmpty()) "✅ Tout est en ordre" else "❌ Problèmes trouvés")
+                            .setMessage(if (p.isEmpty()) "AlertLine pourra sonner." else p.joinToString("\n• ", prefix = "• "))
+                            .setPositiveButton("OK") { _, _ -> settingsDialog() }
+                            .apply { if (p.isNotEmpty()) setNeutralButton("RÉGLAGES XIAOMI") { _, _ -> startActivity(Intent(this@MainActivity, XiaomiActivity::class.java)) } }
+                            .show()
+                    }
                 }
             }
             .setNegativeButton("Fermer", null).show()
@@ -534,6 +555,30 @@ class MainActivity : Activity() {
             else android.widget.Toast.makeText(this, "Sans l'accès aux contacts, les anniversaires ne peuvent pas être lus.",
                 android.widget.Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** Contacts VIP : tout message dont le titre contient ce nom fait sonner l'alarme, quoi qu'il arrive. */
+    private fun vipDialog() {
+        val list = Store.vips(this)
+        val items = (list.map { "⭐ $it" } + "➕  AJOUTER UN VIP").toTypedArray()
+        AlertDialog.Builder(this).setTitle("Contacts VIP")
+            .setItems(items) { _, i ->
+                if (i == list.size) {
+                    val et = android.widget.EditText(this).apply {
+                        hint = "Nom comme il s'affiche (ex. Maman)"
+                        textSize = 18f; setPadding(d(16), d(12), d(16), d(12))
+                    }
+                    AlertDialog.Builder(this).setTitle("Nom du VIP").setView(et)
+                        .setPositiveButton("AJOUTER") { _, _ ->
+                            val n = et.text.toString().trim()
+                            if (n.isNotEmpty()) Store.saveVips(this, list + n)
+                            vipDialog()
+                        }.setNegativeButton("Annuler", null).show()
+                } else AlertDialog.Builder(this).setTitle("Retirer « ${list[i]} » ?")
+                    .setPositiveButton("Retirer") { _, _ -> Store.saveVips(this, list.filterIndexed { k, _ -> k != i }); vipDialog() }
+                    .setNegativeButton("Garder", null).show()
+            }
+            .setNegativeButton("Fermer", null).show()
     }
 
     /** Dates qui reviennent chaque année (mariage, assurance…) : rappel à 9 h le jour même et la veille. */

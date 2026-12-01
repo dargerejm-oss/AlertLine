@@ -373,6 +373,28 @@ object Store {
         prefs(ctx).edit().putString("pdates", arr.toString()).apply()
     }
 
+    /** Contacts VIP : leur message sonne toujours, même en vacances, la nuit ou hors horaires. */
+    fun vips(ctx: Context): List<String> {
+        val arr = JSONArray(prefs(ctx).getString("vips", "[]") ?: "[]")
+        return List(arr.length()) { arr.getString(it) }
+    }
+    fun saveVips(ctx: Context, list: List<String>) {
+        prefs(ctx).edit().putString("vips", JSONArray(list).toString()).apply()
+    }
+    fun matchVip(ctx: Context, title: String): String? {
+        val t = Rule.normalize(title)
+        if (t.isBlank()) return null
+        return vips(ctx).firstOrNull { Rule.normalize(it).let { v -> v.isNotBlank() && t.contains(v) } }
+    }
+
+    /** Test automatique du lundi (activé par défaut). */
+    fun selfTestOn(ctx: Context): Boolean = prefs(ctx).getBoolean("selftest_on", true)
+    fun setSelfTestOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("selftest_on", on).apply() }
+    fun setLastSelfTest(ctx: Context, t: Long, ok: Boolean) {
+        prefs(ctx).edit().putLong("selftest_t", t).putBoolean("selftest_ok", ok).apply()
+    }
+    fun lastSelfTest(ctx: Context): Pair<Long, Boolean> = Pair(prefs(ctx).getLong("selftest_t", 0L), prefs(ctx).getBoolean("selftest_ok", true))
+
     fun dayOf(t: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = t }
         return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
