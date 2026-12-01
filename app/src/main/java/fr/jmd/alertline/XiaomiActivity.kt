@@ -49,8 +49,8 @@ class XiaomiActivity : Activity() {
         build()
     }
 
-    private fun item(title: String, help: String, ok: Boolean, buttonText: String, action: () -> Unit,
-                     manualKey: String? = null) {
+    private fun item(title: String, help: String, ok: Boolean, buttonText: String,
+                     manualKey: String?, action: () -> Unit) {
         val card = Ui.card(this)
         card.addView(Ui.label(this, (if (ok) "✅ " else "❌ ") + title, 19f, if (ok) Ui.GREEN else Ui.RED, true))
         card.addView(Ui.label(this, help, 15f, Ui.GRAY))
@@ -82,23 +82,23 @@ class XiaomiActivity : Activity() {
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         item("1. Batterie : aucune restriction",
             "Appuyez, puis choisissez « Aucune restriction » (ou « Autoriser »).",
-            battery, "OUVRIR LE RÉGLAGE BATTERIE") {
+            battery, "OUVRIR LE RÉGLAGE BATTERIE", null) {
             open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
         }
 
         item("2. Démarrage automatique",
             "Cherchez AlertLine dans la liste et activez l'interrupteur. Sans cela, Xiaomi peut ne pas relancer l'appli.",
-            prefs().getBoolean("autostart", false), "OUVRIR LE DÉMARRAGE AUTOMATIQUE", {
+            prefs().getBoolean("autostart", false), "OUVRIR LE DÉMARRAGE AUTOMATIQUE", "autostart") {
                 open(Intent().setComponent(ComponentName("com.miui.securitycenter",
                     "com.miui.permcenter.autostart.AutoStartManagementActivity")),
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
-            }, "autostart")
+            }
 
         val dnd = try { getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted } catch (_: Exception) { false }
         item("3. Ne pas déranger : laisser passer AlertLine",
             "Autorisez AlertLine. Les alarmes passent déjà par défaut, mais c'est plus sûr.",
-            dnd, "OUVRIR « NE PAS DÉRANGER »") {
+            dnd, "OUVRIR « NE PAS DÉRANGER »", null) {
             open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
         }
@@ -106,13 +106,13 @@ class XiaomiActivity : Activity() {
         item("4. Verrouiller l'appli dans les applis récentes",
             "Ouvrez la vue des applis récentes, appuyez longuement sur AlertLine, puis sur le cadenas. " +
                     "Ne la fermez jamais en la balayant.",
-            prefs().getBoolean("lock", false), "COMPRIS", { }, "lock")
+            prefs().getBoolean("lock", false), "COMPRIS", "lock") { }
 
         item("5. Notifications de LINE et de Gmail actives",
             "Dans les réglages de notifications de LINE et de Gmail, laissez les notifications activées, même en silencieux.",
-            prefs().getBoolean("notifs", false), "OUVRIR LES RÉGLAGES DES NOTIFICATIONS", {
+            prefs().getBoolean("notifs", false), "OUVRIR LES RÉGLAGES DES NOTIFICATIONS", "notifs") {
                 open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            }, "notifs")
+            }
 
         body.addView(Ui.label(this,
             "Le volume « alarme » est remis au maximum automatiquement quand l'alarme sonne.", 15f, Ui.GRAY))
