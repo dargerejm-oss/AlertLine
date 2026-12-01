@@ -97,4 +97,13 @@ class RuleTest {
         assertEquals("Lun Mer", rule(days = 0b0000101).daysLabel())
         assertEquals("06:00 - 15:00", rule(start = 6 * 60).timeLabel())
     }
+
+    // ---------- Seuil ----------
+
+    @Test fun seuil_atteint_declenche() {
+        val r = rule()   // seuil 10
+        assertFalse(r.reachesThreshold(9))
+        assertTrue(r.reachesThreshold(10))   // exactement au seuil : déclenche
+        assertTrue(r.reachesThreshold(11))
+    }
 }

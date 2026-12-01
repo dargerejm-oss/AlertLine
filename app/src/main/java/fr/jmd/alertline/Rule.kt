@@ -41,6 +41,9 @@ data class Rule(
         }
     }
 
+    /** L'alarme se déclenche-t-elle avec ce nombre de notifications ? (à partir du seuil, inclus) */
+    fun reachesThreshold(count: Int): Boolean = count >= threshold
+
     fun isActiveAt(cal: Calendar): Boolean {
         if (!enabled) return false
         val dayBit = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Calendar: dimanche=1 -> bit 6

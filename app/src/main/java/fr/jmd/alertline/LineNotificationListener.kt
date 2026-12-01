@@ -36,7 +36,7 @@ class LineNotificationListener : NotificationListenerService() {
             Store.incrementApp(this, rule.id, day, pkg)
             Store.addHistory(this, pkg, title, text)
             // pendant les horaires silencieux : on compte, mais on ne sonne pas
-            if (count >= rule.threshold && !Store.inQuietHours(this) && Store.alarmAllowed(this, rule.id)) {
+            if (rule.reachesThreshold(count) && !Store.inQuietHours(this) && Store.alarmAllowed(this, rule.id)) {
                 Alarm.fire(this, rule, count, pkg)
             }
         }
