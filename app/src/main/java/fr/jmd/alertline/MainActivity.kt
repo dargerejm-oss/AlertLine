@@ -213,7 +213,8 @@ class MainActivity : Activity() {
             card.addView(Ui.chip(this, chipText, chipColor),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(6); bottomMargin = d(8) })
 
-            card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)} : « ${rule.match} »", 17f))
+            val where = if (rule.scope == Rule.SCOPE_PARTOUT) "" else " (${Rule.scopeLabel(rule.scope)})"
+            card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)}$where : « ${rule.match} »", 17f))
             card.addView(Ui.label(this, "${rule.daysLabel()}  ·  ${rule.timeLabel()}", 17f))
             card.addView(Ui.label(this,
                 "Alarme dès ${rule.threshold} notifications  ·  Son ${if (rule.sound) "✔" else "✘"}  ·  " +

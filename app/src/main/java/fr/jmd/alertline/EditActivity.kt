@@ -25,7 +25,9 @@ class EditActivity : Activity() {
     private var startMin = 6 * 60
     private var endMin = 15 * 60
     private var app = Rule.LINE_PACKAGE
+    private var scope = Rule.SCOPE_PARTOUT
     private val appChips = mutableListOf<TextView>()
+    private val scopeChips = mutableListOf<TextView>()
 
     companion object {
         private const val OTHER = "*autre*"
@@ -54,6 +56,7 @@ class EditActivity : Activity() {
         existing?.let {
             threshold = it.threshold; days = it.days; startMin = it.startMin; endMin = it.endMin
             app = it.app
+            scope = it.scope
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
@@ -109,6 +112,22 @@ class EditActivity : Activity() {
         body.addView(Ui.label(this, "Nom du contact, du groupe ou de l'expéditeur (comme dans l'appli)", 14f, Ui.GRAY))
         etMatch = field("ex. pétanque, ou le nom de l'expéditeur", existing?.match ?: "")
         body.addView(etMatch, LinearLayout.LayoutParams(MATCH, WRAP))
+        body.addView(Ui.label(this, "Où chercher ce mot ?", 14f, Ui.GRAY))
+        val scopeNames = listOf("Partout", "Nom de l'expéditeur ou du groupe", "Conversation privée (nom exact)", "Quelqu'un me cite (@)")
+        val scopeValues = listOf(Rule.SCOPE_PARTOUT, Rule.SCOPE_TITRE, Rule.SCOPE_EXACT, Rule.SCOPE_MENTION)
+        for (i in scopeValues.indices) {
+            val chip = TextView(this).apply {
+                text = scopeNames[i]
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(d(10), d(12), d(10), d(12))
+                setOnClickListener { scope = scopeValues[i]; styleScopes() }
+            }
+            scopeChips.add(chip)
+            body.addView(chip, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(4) })
+        }
+        styleScopes()
         body.addView(Ui.label(this, "Nom de l'alerte (facultatif)", 14f, Ui.GRAY))
         etName = field("ex. Pétanque du lundi", existing?.name ?: "")
         body.addView(etName, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -137,6 +156,10 @@ class EditActivity : Activity() {
         step("+1", 1, Ui.GREEN, false)
         step("+5", 5, Ui.GREEN, true)
         body.addView(stepRow)
+        body.addView(
+            Ui.button(this, "⚡  DÈS LE 1er MESSAGE (seuil 1)", Ui.ORANGE, 16f) { threshold = 1; showThreshold() },
+            LinearLayout.LayoutParams(MATCH, d(52)).apply { topMargin = d(6) }
+        )
         showThreshold()
 
         // 3. Jours
@@ -211,6 +234,15 @@ class EditActivity : Activity() {
         tvThreshold.text = "$threshold notifications"
     }
 
+    private fun styleScopes() {
+        val values = listOf(Rule.SCOPE_PARTOUT, Rule.SCOPE_TITRE, Rule.SCOPE_EXACT, Rule.SCOPE_MENTION)
+        for ((i, chip) in scopeChips.withIndex()) {
+            val on = scope == values[i]
+            chip.setTextColor(if (on) Color.WHITE else Ui.TEXT)
+            chip.background = Ui.rounded(this, if (on) Ui.GREEN else Ui.LIGHT, 12f)
+        }
+    }
+
     private fun styleApps() {
         for ((i, chip) in appChips.withIndex()) {
             val pkg = APP_CHOICES[i]
@@ -277,7 +309,8 @@ class EditActivity : Activity() {
             name = etName.text.toString().trim().ifBlank { match },
             match = match,
             threshold = threshold, days = days, startMin = startMin, endMin = endMin,
-            sound = sound, visual = visual, enabled = enabled, app = app
+            sound = sound, visual = visual, enabled = enabled, app = app,
+            mutedApps = existing?.mutedApps ?: emptyList(), scope = scope
         )
         all.removeAll { it.id == rule.id }
         all.add(rule)

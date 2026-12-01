@@ -19,8 +19,27 @@ data class Rule(
     var visual: Boolean,
     var enabled: Boolean,
     var app: String = "",            // appli surveillée (nom du paquet Android) ; vide = toutes les applis
-    var mutedApps: List<String> = emptyList()   // applis ignorées pour cette alerte (sans la supprimer)
+    var mutedApps: List<String> = emptyList(),  // applis ignorées pour cette alerte (sans la supprimer)
+    var scope: String = SCOPE_PARTOUT           // où chercher le mot : partout, titre, titre exact ou mention
 ) {
+    /**
+     * Le mot-clé est-il dans cette notification ?
+     *  - partout : titre ou texte (défaut)
+     *  - titre : le nom de l'expéditeur ou du groupe contient le mot
+     *  - exact : le nom est exactement le mot (conversation privée avec cette personne)
+     *  - mention : le texte contient « @mot » (quelqu'un te cite dans un groupe)
+     */
+    fun matchesNotif(title: String, text: String): Boolean {
+        if (match.isBlank()) return false
+        val m = normalize(match)
+        return when (scope) {
+            SCOPE_TITRE -> normalize(title).contains(m)
+            SCOPE_EXACT -> normalize(title).trim() == m
+            SCOPE_MENTION -> normalize(text).contains("@$m")
+            else -> normalize("$title $text").contains(m)
+        }
+    }
+
     fun isActiveAt(cal: Calendar): Boolean {
         if (!enabled) return false
         val dayBit = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Calendar: dimanche=1 -> bit 6
@@ -47,6 +66,7 @@ data class Rule(
         .put("days", days).put("startMin", startMin).put("endMin", endMin)
         .put("sound", sound).put("visual", visual).put("enabled", enabled).put("app", app)
         .put("muted", JSONArray(mutedApps))
+        .put("scope", scope)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
@@ -59,8 +79,21 @@ data class Rule(
             startMin = o.getInt("startMin"), endMin = o.getInt("endMin"),
             sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled"),
             app = o.optString("app", LINE_PACKAGE),   // anciennes alertes : LINE
-            mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+            mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            scope = o.optString("scope", SCOPE_PARTOUT)
         )
+
+        const val SCOPE_PARTOUT = "partout"
+        const val SCOPE_TITRE = "titre"
+        const val SCOPE_EXACT = "exact"
+        const val SCOPE_MENTION = "mention"
+
+        fun scopeLabel(scope: String): String = when (scope) {
+            SCOPE_TITRE -> "expéditeur ou groupe contient"
+            SCOPE_EXACT -> "conversation privée avec"
+            SCOPE_MENTION -> "mention de"
+            else -> "partout"
+        }
 
         /** Icône d'une appli installée (ou null si elle n'est plus là). */
         fun appIcon(ctx: Context, pkg: String): android.graphics.drawable.Drawable? =

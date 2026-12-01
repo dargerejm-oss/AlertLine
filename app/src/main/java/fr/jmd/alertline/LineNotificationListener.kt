@@ -31,7 +31,7 @@ class LineNotificationListener : NotificationListenerService() {
         val pkg = sbn.packageName
         for (rule in Store.rules(this)) {
             if ((rule.app.isNotEmpty() && rule.app != pkg) || pkg in rule.mutedApps) continue
-            if (!rule.isActiveAt(now) || !rule.matches(haystack)) continue
+            if (!rule.isActiveAt(now) || !rule.matchesNotif(title, "$text $big")) continue
             val count = Store.increment(this, rule.id, day)
             Store.incrementApp(this, rule.id, day, pkg)
             Store.addHistory(this, pkg, title, text)
