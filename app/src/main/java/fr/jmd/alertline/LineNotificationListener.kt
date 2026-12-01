@@ -12,6 +12,11 @@ import java.util.Calendar
  */
 class LineNotificationListener : NotificationListenerService() {
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        Store.markConnected(this)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return   // pas les notifications d'AlertLine elles-mêmes
         val extras = sbn.notification.extras
@@ -19,6 +24,7 @@ class LineNotificationListener : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
         val haystack = "$title $text $big"
+        Store.addRaw(this, sbn.packageName, title, "$text $big")
         val uniqueKey = "${sbn.key}#${sbn.postTime}"
 
         val seen = Store.seenKeys(this)

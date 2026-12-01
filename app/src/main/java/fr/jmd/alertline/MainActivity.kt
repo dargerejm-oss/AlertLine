@@ -79,6 +79,10 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
         body.addView(
+            Ui.button(this, "🔎  DIAGNOSTIC (journal)", Ui.GRAY, 16f) { showDiagnostic() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, "🔄  VÉRIFIER LES MISES À JOUR", Ui.GREEN, 16f) { Updater.check(this, manual = true) },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
@@ -312,6 +316,23 @@ class MainActivity : Activity() {
     }
 
     /** Les dernières notifications comptées, avec leur appli : pour vérifier ce qui a fait sonner l'alarme. */
+    private fun showDiagnostic() {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.FRANCE)
+        val c = Store.connectedAt(this)
+        val head = if (c == 0L)
+            "Service d'écoute : JAMAIS connecté par Android.\nL'accès aux notifications n'est pas actif (ou bloqué). Les notifications ne peuvent pas arriver."
+        else "Service d'écoute : connecté le ${fmt.format(java.util.Date(c))}."
+        val raw = Store.rawLog(this)
+        val body = if (raw.isEmpty()) "\n\nAucune notification reçue par l'application."
+        else "\n\nDernières notifications reçues (même sans correspondance) :\n\n" + raw.joinToString("\n\n") { o ->
+            "${fmt.format(java.util.Date(o.optLong("t")))} · ${Rule.appLabel(this, o.optString("p"))}\n" +
+            "${o.optString("title")} : ${o.optString("text")}"
+        }
+        AlertDialog.Builder(this).setTitle("Diagnostic")
+            .setMessage(head + body)
+            .setPositiveButton("OK", null).show()
+    }
+
     private fun showHistory() {
         val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
         val hist = Store.history(this)

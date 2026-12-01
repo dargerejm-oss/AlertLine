@@ -233,6 +233,26 @@ object Store {
         }.toMap()
     }
 
+    /** Diagnostic : Android a-t-il connecté le service d'écoute ? (0 = jamais) */
+    fun markConnected(ctx: Context) {
+        prefs(ctx).edit().putLong("listener_connected", System.currentTimeMillis()).apply()
+    }
+    fun connectedAt(ctx: Context): Long = prefs(ctx).getLong("listener_connected", 0L)
+
+    /** Diagnostic : chaque notification reçue, même sans correspondance (40 dernières). */
+    fun addRaw(ctx: Context, pkg: String, title: String, text: String) {
+        val arr = JSONArray(prefs(ctx).getString("raw", "[]") ?: "[]")
+        val out = JSONArray()
+        out.put(JSONObject().put("t", System.currentTimeMillis()).put("p", pkg)
+            .put("title", title.take(80)).put("text", text.take(120)))
+        for (i in 0 until minOf(arr.length(), 39)) out.put(arr.getJSONObject(i))
+        prefs(ctx).edit().putString("raw", out.toString()).apply()
+    }
+    fun rawLog(ctx: Context): List<JSONObject> {
+        val arr = JSONArray(prefs(ctx).getString("raw", "[]") ?: "[]")
+        return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
     /** Historique des 60 dernières notifications comptées. */
     fun addHistory(ctx: Context, pkg: String, title: String, text: String) {
         val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
