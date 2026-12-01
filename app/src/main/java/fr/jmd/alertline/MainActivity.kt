@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
     private fun d(v: Int) = Ui.dp(this, v)
+    private fun tile(text: String, color: Int, action: () -> Unit) = Triple(text, color, action)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,72 +71,56 @@ class MainActivity : Activity() {
         dash = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(dash)
 
-        body.addView(
-            Ui.button(this, "🎤  DICTER UNE ALERTE", Ui.BLUE, 20f) { startVoice() },
-            LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10) }
-        )
-        body.addView(
-            Ui.button(this, "✍  ÉCRIRE UNE PHRASE", Ui.BLUE, 17f) { askPhrase("") },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { topMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "+  AJOUTER UNE ALERTE (à la main)", Ui.GREEN, 18f) {
-                startActivity(Intent(this, EditActivity::class.java))
-            },
-            LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10); bottomMargin = d(10) }
-        )
-
-        body.addView(
-            Ui.button(this, "📱  RÉGLAGES XIAOMI (à faire une fois)", Ui.ORANGE, 16f) {
-                startActivity(Intent(this, XiaomiActivity::class.java))
-            },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "📊  VUE SEMAINE", Ui.BLUE, 16f) {
-                startActivity(Intent(this, WeekActivity::class.java))
-            },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "🔔  ALARMES DÉCLENCHÉES", Ui.GRAY, 16f) { showAlarmLog() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "📜  VOIR LES DERNIÈRES NOTIFICATIONS", Ui.GRAY, 16f) { showHistory() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "🔎  DIAGNOSTIC (journal)", Ui.GRAY, 16f) { showDiagnostic() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "🔄  VÉRIFIER LES MISES À JOUR", Ui.GREEN, 16f) { Updater.check(this, manual = true) },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "❓  MODE D'EMPLOI", Ui.BLUE, 16f) {
-                startActivity(Intent(this, HelpActivity::class.java))
-            },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-
-        body.addView(
-            Ui.button(this, "⚙  VACANCES, RÉSUMÉ, ACCUEIL…", Ui.GRAY, 16f) { settingsDialog() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, "💾  SAUVEGARDER / RESTAURER MES ALERTES", Ui.GRAY, 16f) { backupDialog() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
-        body.addView(
-            Ui.button(this, quietText(), Ui.GRAY, 16f) { pickQuiet() },
-            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
-        )
+        // Actions principales : dicter, écrire une phrase, ou créer à la main
+        body.addView(Ui.button(this, "🎤  DICTER UNE ALERTE", Ui.BLUE, 22f) { startVoice() },
+            LinearLayout.LayoutParams(MATCH, d(76)).apply { topMargin = d(10) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Ui.button(this, "✍  ÉCRIRE UNE PHRASE", Ui.BLUE, 15f) { askPhrase("") },
+            LinearLayout.LayoutParams(0, d(60), 1f).apply { rightMargin = d(6) })
+        actions.addView(Ui.button(this, "+  À LA MAIN", Ui.GREEN, 15f) {
+            startActivity(Intent(this, EditActivity::class.java))
+        }, LinearLayout.LayoutParams(0, d(60), 1f))
+        body.addView(actions, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(8); bottomMargin = d(10) })
 
         body.addView(Ui.label(this, "Mes alertes", 22f, Ui.BLUE, true))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(list)
+
+        // Menu replié : tout le reste, rangé par thèmes, deux boutons par ligne
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        fun section(title: String, tiles: List<Triple<String, Int, () -> Unit>>) {
+            menu.addView(Ui.label(this, title, 16f, Ui.GRAY, true), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(12) })
+            for (pair in tiles.chunked(2)) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for ((i, t) in pair.withIndex()) {
+                    row.addView(Ui.button(this, t.first, t.second, 14f) { t.third() },
+                        LinearLayout.LayoutParams(0, d(64), 1f).apply { if (i == 0) rightMargin = d(6); topMargin = d(6) })
+                }
+                if (pair.size == 1) row.addView(android.view.View(this), LinearLayout.LayoutParams(0, d(64), 1f))
+                menu.addView(row)
+            }
+        }
+        section("VOIR", listOf(
+            tile("📊  Vue semaine", Ui.BLUE) { startActivity(Intent(this, WeekActivity::class.java)) },
+            tile("🔔  Alarmes déclenchées", Ui.GRAY) { showAlarmLog() },
+            tile("📜  Dernières notifications", Ui.GRAY) { showHistory() },
+            tile("🔎  Diagnostic", Ui.GRAY) { showDiagnostic() }))
+        section("RÉGLER", listOf(
+            tile("📱  Réglages Xiaomi", Ui.ORANGE) { startActivity(Intent(this, XiaomiActivity::class.java)) },
+            tile("⚙  Vacances, dates, anniversaires…", Ui.GRAY) { settingsDialog() },
+            tile(quietText(), Ui.GRAY) { pickQuiet() },
+            tile("💾  Sauvegarde des alertes", Ui.GRAY) { backupDialog() }))
+        section("AIDE", listOf(
+            tile("❓  Mode d'emploi", Ui.BLUE) { startActivity(Intent(this, HelpActivity::class.java)) },
+            tile("🔄  Mise à jour", Ui.GREEN) { Updater.check(this, manual = true) }))
+        val toggle = Ui.button(this, "☰  PLUS D'OPTIONS  ▼", Ui.GRAY, 16f) {}
+        toggle.setOnClickListener {
+            val open = menu.visibility != android.view.View.VISIBLE
+            menu.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
+            toggle.text = if (open) "☰  MASQUER LES OPTIONS  ▲" else "☰  PLUS D'OPTIONS  ▼"
+        }
+        body.addView(toggle, LinearLayout.LayoutParams(MATCH, d(60)).apply { topMargin = d(16) })
+        body.addView(menu)
 
         setContentView(scroll)
         // Lancé par le raccourci « Dicter une alerte » (appui long sur l'icône ou bouton d'accueil)
@@ -155,7 +140,7 @@ class MainActivity : Activity() {
         h.post(tick)
         Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
         if (Store.summaryOn(this)) Summary.schedule(this)
-        if (Store.birthdayOn(this) && Birthday.hasPermission(this)) Birthday.schedule(this)
+        if ((Store.birthdayOn(this) && Birthday.hasPermission(this)) || Store.personalDates(this).isNotEmpty()) Birthday.schedule(this)
     }
 
     override fun onPause() {
@@ -495,7 +480,8 @@ class MainActivity : Activity() {
             "📌 Mettre « Dicter une alerte » sur l'écran d'accueil",
             "🎂 Anniversaires de mes contacts (9 h) : " + if (Store.birthdayOn(this)) "activé" else "désactivé",
             "🎂 Renforcer les anniversaires Facebook : " + if (Store.fbBirthdayOn(this)) "activé" else "désactivé",
-            "🎂 Voir les prochains anniversaires"
+            "🎂 Voir les prochains anniversaires",
+            "📅 Mes dates personnelles (${Store.personalDates(this).size})"
         )
         AlertDialog.Builder(this).setTitle("Réglages")
             .setItems(items) { _, i ->
@@ -513,6 +499,7 @@ class MainActivity : Activity() {
                     5 -> { Store.setFbBirthdayOn(this, !Store.fbBirthdayOn(this)); settingsDialog() }
                     6 -> AlertDialog.Builder(this).setTitle("Prochains anniversaires")
                         .setMessage(Birthday.describeUpcoming(this)).setPositiveButton("OK", null).show()
+                    7 -> personalDatesDialog()
                 }
             }
             .setNegativeButton("Fermer", null).show()
@@ -547,6 +534,51 @@ class MainActivity : Activity() {
             else android.widget.Toast.makeText(this, "Sans l'accès aux contacts, les anniversaires ne peuvent pas être lus.",
                 android.widget.Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** Dates qui reviennent chaque année (mariage, assurance…) : rappel à 9 h le jour même et la veille. */
+    private fun personalDatesDialog() {
+        val list = Store.personalDates(this)
+        val items = (list.map { "📅 %02d/%02d · %s".format(it.day, it.month, it.name) } + "➕  AJOUTER UNE DATE").toTypedArray()
+        AlertDialog.Builder(this).setTitle("Mes dates personnelles")
+            .setItems(items) { _, i ->
+                if (i == list.size) addPersonalDate()
+                else AlertDialog.Builder(this).setTitle("Supprimer « ${list[i].name} » ?")
+                    .setPositiveButton("Supprimer") { _, _ ->
+                        Store.savePersonalDates(this, list.filterIndexed { k, _ -> k != i })
+                        personalDatesDialog()
+                    }.setNegativeButton("Garder", null).show()
+            }
+            .setNegativeButton("Fermer", null).show()
+    }
+
+    private fun addPersonalDate() {
+        val now = Calendar.getInstance()
+        android.app.DatePickerDialog(this, { _, y, m, day -> askDateLabel(y, m + 1, day) },
+            now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
+    private fun askDateLabel(y: Int, m: Int, day: Int) {
+        val et = android.widget.EditText(this).apply {
+            hint = "ex. Anniversaire de mariage, assurance auto"
+            textSize = 18f; setPadding(d(16), d(12), d(16), d(12))
+        }
+        AlertDialog.Builder(this).setTitle("Quel nom pour cette date ?").setView(et)
+            .setPositiveButton("SUIVANT") { _, _ ->
+                val label = et.text.toString().trim().ifEmpty { "Date à retenir" }
+                AlertDialog.Builder(this).setTitle("Compter les années ?")
+                    .setMessage("Oui : la notification dira « 15 ans » (anniversaire de mariage…).\nNon : pas de nombre (assurance, renouvellement…).")
+                    .setPositiveButton("OUI") { _, _ -> savePersonalDate(label, m, day, y) }
+                    .setNegativeButton("NON") { _, _ -> savePersonalDate(label, m, day, 0) }.show()
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    private fun savePersonalDate(label: String, m: Int, day: Int, y: Int) {
+        Store.savePersonalDates(this, Store.personalDates(this) + Birthday.Person(label, m, day, y))
+        Birthday.schedule(this)
+        android.widget.Toast.makeText(this, "Ajouté : %02d/%02d · $label".format(day, m), android.widget.Toast.LENGTH_LONG).show()
+        personalDatesDialog()
     }
 
     private fun pickVacation() {

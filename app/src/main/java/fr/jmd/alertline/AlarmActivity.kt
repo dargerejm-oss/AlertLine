@@ -103,6 +103,16 @@ class AlarmActivity : Activity() {
             text = "⚠ ALERTE"; textSize = 40f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         })
+        Alarm.photo?.let { bmp ->
+            root.addView(android.widget.ImageView(this).apply {
+                setImageBitmap(bmp)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: android.view.View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+                }
+                clipToOutline = true
+            }, LinearLayout.LayoutParams(Ui.dp(this, 150), Ui.dp(this, 150)).apply { topMargin = Ui.dp(this@AlarmActivity, 16) })
+        }
         root.addView(TextView(this).apply {
             text = name; textSize = 32f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(0, 32, 0, 16)

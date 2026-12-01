@@ -359,6 +359,20 @@ object Store {
     fun fbBirthdayOn(ctx: Context): Boolean = prefs(ctx).getBoolean("fb_birthday_on", false)
     fun setFbBirthdayOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("fb_birthday_on", on).apply() }
 
+    /** Dates personnelles saisies à la main (mariage, assurance…) : rappel à 9 h le jour même et la veille. */
+    fun personalDates(ctx: Context): List<Birthday.Person> {
+        val arr = JSONArray(prefs(ctx).getString("pdates", "[]") ?: "[]")
+        return List(arr.length()) {
+            val o = arr.getJSONObject(it)
+            Birthday.Person(o.getString("l"), o.getInt("m"), o.getInt("d"), o.optInt("y", 0))
+        }
+    }
+    fun savePersonalDates(ctx: Context, list: List<Birthday.Person>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("l", it.name).put("m", it.month).put("d", it.day).put("y", it.year)) }
+        prefs(ctx).edit().putString("pdates", arr.toString()).apply()
+    }
+
     fun dayOf(t: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = t }
         return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))

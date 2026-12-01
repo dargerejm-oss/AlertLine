@@ -57,6 +57,7 @@ class LineNotificationListener : NotificationListenerService() {
             if (rule.reachesThreshold(count) && !Store.inQuietHours(this) && Store.alarmAllowed(this, rule.id)) {
                 Store.resetRepeat(this, rule.id)
                 Store.addAlarmLog(this, rule.name, count, pkg, detail)
+                Alarm.photo = Alarm.photoFor(this, sbn.notification, title)
                 Alarm.fire(this, rule, count, pkg, detail)
             }
         }

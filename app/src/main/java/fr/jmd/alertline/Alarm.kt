@@ -12,6 +12,36 @@ import android.os.Build
 
 /** Déclenchement de l'alarme : notification plein écran + son + vibration. */
 object Alarm {
+    /** Photo de la personne qui a déclenché l'alarme (si Android ou les contacts la fournissent). */
+    @Volatile var photo: android.graphics.Bitmap? = null
+
+    /** Cherche la photo : d'abord celle de la notification, puis celle du carnet d'adresses. */
+    fun photoFor(ctx: Context, n: Notification, name: String): android.graphics.Bitmap? {
+        try {
+            n.getLargeIcon()?.loadDrawable(ctx)?.let { d ->
+                val bmp = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, 256, 256)
+                d.draw(android.graphics.Canvas(bmp))
+                return bmp
+            }
+        } catch (_: Exception) {}
+        try {
+            if (name.isNotBlank() && Birthday.hasPermission(ctx)) {
+                ctx.contentResolver.query(android.provider.ContactsContract.Contacts.CONTENT_URI,
+                    arrayOf(android.provider.ContactsContract.Contacts.PHOTO_URI),
+                    "${android.provider.ContactsContract.Contacts.DISPLAY_NAME}=?", arrayOf(name), null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val uri = c.getString(0)
+                        if (uri != null) ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
+                            return android.graphics.BitmapFactory.decodeStream(it)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
     private const val CH_SOUND = "alarm_sound"
     private const val CH_SILENT = "alarm_silent"
 

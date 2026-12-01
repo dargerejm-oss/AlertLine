@@ -99,7 +99,7 @@ object Birthday {
     /** Notification du matin : anniversaires d'aujourd'hui et de demain. */
     fun post(ctx: Context) {
         val now = Calendar.getInstance()
-        val all = people(ctx)
+        val all = people(ctx) + Store.personalDates(ctx)
         val today = all.filter { daysUntil(it) == 0 }
         val tomorrow = all.filter { daysUntil(it) == 1 }
         if (today.isEmpty() && tomorrow.isEmpty()) return
@@ -110,7 +110,7 @@ object Birthday {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         channel(ctx).notify(7103, Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(if (today.isNotEmpty()) "🎂 Anniversaire aujourd'hui !" else "Anniversaire demain")
+            .setContentTitle(if (today.isNotEmpty()) "🎂 Aujourd'hui !" else "À ne pas oublier demain")
             .setContentText(lines.first())
             .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setCategory(Notification.CATEGORY_REMINDER)
@@ -147,7 +147,7 @@ object Birthday {
 
 class BirthdayReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (!Store.birthdayOn(ctx)) return
+        if (!Store.birthdayOn(ctx) && Store.personalDates(ctx).isEmpty()) return
         Birthday.post(ctx)
         Birthday.schedule(ctx)
     }
