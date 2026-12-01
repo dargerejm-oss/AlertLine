@@ -2,6 +2,7 @@ package fr.jmd.alertline
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioAttributes
@@ -73,6 +74,18 @@ class AlarmActivity : Activity() {
             text = "$count notifications ${Rule.appLabel(this@AlarmActivity, app)} (seuil : $threshold)"
             textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         })
+        val detail = intent.getStringExtra("detail") ?: ""
+        if (detail.isNotEmpty()) root.addView(TextView(this).apply {
+            text = "« $detail »"; textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 0)
+        })
+        root.addView(Button(this).apply {
+            text = "RAPPELER DANS 5 MIN"; textSize = 20f; setAllCaps(false)
+            setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
+            background = Ui.rounded(this@AlarmActivity, Color.rgb(255, 143, 0), 24f)
+            setOnClickListener { snooze(ruleId) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 110))
+            .apply { topMargin = Ui.dp(this@AlarmActivity, 36) })
         root.addView(Button(this).apply {
             text = "ARRÊTER L'ALARME"; textSize = 28f; setAllCaps(false)
             setTextColor(Color.rgb(198, 40, 40)); setTypeface(null, Typeface.BOLD)
@@ -112,6 +125,19 @@ class AlarmActivity : Activity() {
         } else {
             @Suppress("DEPRECATION") vib.vibrate(pattern, 0)
         }
+    }
+
+    /** Relance la même alarme dans 5 minutes (avec le même message). */
+    private fun snooze(ruleId: Long) {
+        val am = getSystemService(android.app.AlarmManager::class.java)
+        val i = android.content.Intent(this, SnoozeReceiver::class.java).putExtras(intent)
+        val pi = android.app.PendingIntent.getBroadcast(
+            this, ruleId.toInt() + 100_000, i,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5 * 60_000L, pi)
+        Alarm.cancel(this, ruleId)
+        android.widget.Toast.makeText(this, "Alarme relancée dans 5 minutes", android.widget.Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     private fun stopAndClose(ruleId: Long) {

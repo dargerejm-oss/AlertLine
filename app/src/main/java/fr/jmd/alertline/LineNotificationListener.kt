@@ -29,15 +29,16 @@ class LineNotificationListener : NotificationListenerService() {
         val now = Calendar.getInstance()
         val day = Store.today()
         val pkg = sbn.packageName
+        val detail = listOf(title, text).filter { it.isNotBlank() }.joinToString(" : ").take(160)
         for (rule in Store.rules(this)) {
             if ((rule.app.isNotEmpty() && rule.app != pkg) || pkg in rule.mutedApps) continue
-            if (!rule.isActiveAt(now) || !rule.matchesNotif(title, "$text $big")) continue
+            if (!rule.wouldCount(pkg, title, "$text $big", now)) continue
             val count = Store.increment(this, rule.id, day)
             Store.incrementApp(this, rule.id, day, pkg)
             Store.addHistory(this, pkg, title, text)
             // pendant les horaires silencieux : on compte, mais on ne sonne pas
             if (rule.reachesThreshold(count) && !Store.inQuietHours(this) && Store.alarmAllowed(this, rule.id)) {
-                Alarm.fire(this, rule, count, pkg)
+                Alarm.fire(this, rule, count, pkg, detail)
             }
         }
     }

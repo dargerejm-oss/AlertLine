@@ -37,7 +37,7 @@ object Alarm {
     }
 
     /** pkg = l'appli qui a fait sonner l'alarme (utile quand l'alerte surveille « toutes les applis ») */
-    fun fire(ctx: Context, rule: Rule, count: Int, pkg: String = rule.app) {
+    fun fire(ctx: Context, rule: Rule, count: Int, pkg: String = rule.app, detail: String = "") {
         createChannels(ctx)
         val intent = Intent(ctx, AlarmActivity::class.java).apply {
             putExtra("name", rule.name)
@@ -47,6 +47,7 @@ object Alarm {
             putExtra("visual", rule.visual)
             putExtra("ruleId", rule.id)
             putExtra("app", pkg)
+            putExtra("detail", detail)
             putExtra("ringtone", rule.ringtone)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -60,6 +61,7 @@ object Alarm {
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("ALERTE : ${rule.name}")
             .setContentText("$count notifications ${Rule.appLabel(ctx, pkg)} (seuil ${rule.threshold})")
+            .setStyle(Notification.BigTextStyle().bigText(detail.ifEmpty { "Touche pour ouvrir l'alarme" }))
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setAutoCancel(true)

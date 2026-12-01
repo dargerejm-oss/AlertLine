@@ -106,4 +106,36 @@ class RuleTest {
         assertTrue(r.reachesThreshold(10))   // exactement au seuil : déclenche
         assertTrue(r.reachesThreshold(11))
     }
+
+    // ---------- Décision de l'écouteur ----------
+
+    private fun ruleApp(app: String = "", muted: List<String> = emptyList()) = Rule(
+        id = 2, name = "Mail", match = "dargerejm", threshold = 1, days = 0b1111111,
+        startMin = 0, endMin = 24 * 60, sound = true, visual = true, enabled = true,
+        app = app, mutedApps = muted, scope = Rule.SCOPE_PARTOUT
+    )
+
+    private val gmail = "com.google.android.gm"
+    private val whatsapp = "com.whatsapp"
+
+    @Test fun bonne_appli_compte() {
+        assertTrue(ruleApp(app = gmail).wouldCount(gmail, "Moi", "dargerejm@gmail.com", monday(10, 0)))
+    }
+
+    @Test fun mauvaise_appli_ne_compte_pas() {
+        assertFalse(ruleApp(app = gmail).wouldCount(whatsapp, "Moi", "dargerejm@gmail.com", monday(10, 0)))
+    }
+
+    @Test fun toutes_les_applis_compte_partout() {
+        assertTrue(ruleApp(app = "").wouldCount(whatsapp, "Moi", "dargerejm@gmail.com", monday(10, 0)))
+    }
+
+    @Test fun appli_ignoree_ne_compte_pas() {
+        assertFalse(ruleApp(app = "", muted = listOf(whatsapp)).wouldCount(whatsapp, "Moi", "dargerejm", monday(10, 0)))
+    }
+
+    @Test fun hors_plage_ne_compte_pas() {
+        val r = Rule(2, "Mail", "dargerejm", 1, 0b1111111, 7 * 60, 15 * 60, true, true, true, app = gmail)
+        assertFalse(r.wouldCount(gmail, "Moi", "dargerejm", monday(20, 0)))
+    }
 }

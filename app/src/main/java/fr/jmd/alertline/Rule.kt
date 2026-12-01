@@ -41,6 +41,13 @@ data class Rule(
         }
     }
 
+    /** Cette notification compte-t-elle pour cette alerte ? (bonne appli, pas ignorée, bon jour/heure, bon mot) */
+    fun wouldCount(pkg: String, title: String, text: String, now: Calendar): Boolean {
+        if (app.isNotEmpty() && app != pkg) return false
+        if (pkg in mutedApps) return false
+        return isActiveAt(now) && matchesNotif(title, text)
+    }
+
     /** L'alarme se déclenche-t-elle avec ce nombre de notifications ? (à partir du seuil, inclus) */
     fun reachesThreshold(count: Int): Boolean = count >= threshold
 
