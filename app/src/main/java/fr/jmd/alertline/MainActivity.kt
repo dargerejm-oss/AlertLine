@@ -2,180 +2,339 @@ package fr.jmd.alertline
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
-import android.text.InputType
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.Switch
+import java.util.Calendar
 
 class MainActivity : Activity() {
 
-    private val BLUE = "#1E88E5"
-    private val GREEN = "#43A047"
-    private val ORANGE = "#FB8C00"
-    private val RED = "#E53935"
-    private val YELLOW = "#FFC107"
-    private val DARK = "#1A237E"
-    private val BG = "#F3F5FA"
-
+    private lateinit var perms: LinearLayout
     private lateinit var list: LinearLayout
-    private lateinit var status: TextView
-
-    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
-
-    private fun rounded(color: String, radius: Int = 16, strokeColor: String? = null): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radius).toFloat()
-            setColor(Color.parseColor(color))
-            if (strokeColor != null) setStroke(dp(1), Color.parseColor(strokeColor))
+    private val h = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            refresh()
+            h.postDelayed(this, 2000)
         }
-
-    private fun colorButton(label: String, color: String, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        textSize = 14f
-        typeface = Typeface.DEFAULT_BOLD
-        background = rounded(color, 12)
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
     }
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-    /** Pastille colorée : vert = son, jaune = cloche, rouge = écran. Grise quand désactivée. */
-    private fun chip(label: String, on: Boolean, onColor: String, textOn: String = "#FFFFFF"): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = if (on) rounded(onColor, 20) else rounded("#E0E0E0", 20)
-            setTextColor(if (on) Color.parseColor(textOn) else Color.parseColor("#757575"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(0, 0, dp(8), 0) }
-        }
+    private fun d(v: Int) = Ui.dp(this, v)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Alarm.createChannels(this)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        if (Build.VERSION.SDK_INT >= 33 && !notifOk()) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        }
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor(BG)) }
+        val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(col)
 
-        // En-tête
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(20))
-            background = rounded(DARK, 0)
+            setBackgroundColor(Ui.GREEN)
+            setPadding(d(20), d(30), d(20), d(22))
         }
-        header.addView(TextView(this).apply {
-            text = "AlertLine"; textSize = 28f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-        })
-        status = TextView(this).apply {
-            textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0)
-        }
-        header.addView(status)
-        root.addView(header)
+        header.addView(Ui.label(this, "AlertLine", 34f, Color.WHITE, true))
+        header.addView(Ui.label(this, "Surveille tes applis et sonne l'alarme", 16f, Color.WHITE))
+        col.addView(header)
 
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(12), dp(12), dp(4))
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(16), d(12), d(16), d(48))
         }
-        actions.addView(colorButton("Accès notifications", BLUE) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
-        actions.addView(colorButton("+ Nouvelle alerte", GREEN) { editRule(null) })
-        root.addView(actions)
+        col.addView(body)
 
-        val scroll = ScrollView(this)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(24)) }
-        scroll.addView(list)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        perms = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(perms)
+
+        body.addView(
+            Ui.button(this, "+  AJOUTER UNE ALERTE", Ui.GREEN, 20f) {
+                startActivity(Intent(this, EditActivity::class.java))
+            },
+            LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10); bottomMargin = d(10) }
+        )
+
+        body.addView(
+            Ui.button(this, "📜  VOIR LES DERNIÈRES NOTIFICATIONS", Ui.GRAY, 16f) { showHistory() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
+            Ui.button(this, "🔄  VÉRIFIER LES MISES À JOUR", Ui.GREEN, 16f) { Updater.check(this, manual = true) },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
+            Ui.button(this, "❓  MODE D'EMPLOI", Ui.BLUE, 16f) {
+                startActivity(Intent(this, HelpActivity::class.java))
+            },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+
+        body.addView(
+            Ui.button(this, quietText(), Ui.GRAY, 16f) { pickQuiet() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+
+        body.addView(Ui.label(this, "Mes alertes", 22f, Ui.BLUE, true))
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(list)
+
+        setContentView(scroll)
     }
 
     override fun onResume() {
         super.onResume()
-        val granted = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            ?.contains(packageName) == true
-        status.text = if (granted) "● Surveillance active" else "● Accès aux notifications non autorisé : rien ne se déclenchera"
-        status.setTextColor(Color.parseColor(if (granted) "#C8E6C9" else "#FFCDD2"))
-        refresh()
+        h.post(tick)
+        Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
     }
 
+    override fun onPause() {
+        super.onPause()
+        h.removeCallbacks(tick)
+    }
+
+    // ---------- Autorisations ----------
+
+    private fun listenerOk() =
+        Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            ?.contains(packageName) == true
+
+    private fun notifOk() =
+        Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED
+
+    private fun fullScreenOk() =
+        Build.VERSION.SDK_INT < 34 ||
+                getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    private fun batteryOk() =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    private fun openSettings(i: Intent) {
+        try {
+            startActivity(i)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun refreshPerms() {
+        perms.removeAllViews()
+        val pkg = Uri.parse("package:$packageName")
+        val items = listOf(
+            Perm("Accès aux notifications des applis", listenerOk()) {
+                openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            },
+            Perm("Autoriser les notifications", notifOk()) {
+                if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+            },
+            Perm("Alarme plein écran (écran verrouillé)", fullScreenOk()) {
+                if (Build.VERSION.SDK_INT >= 34) openSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
+            },
+            Perm("Ne pas endormir l'appli (batterie)", batteryOk()) {
+                openSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+            }
+        )
+        val missing = items.filter { !it.ok }
+        if (missing.isEmpty()) {
+            val c = Ui.card(this)
+            c.addView(Ui.label(this, "✅ Tout est prêt : AlertLine surveille tes applis", 17f, Ui.GREEN, true))
+            perms.addView(c)
+            return
+        }
+        perms.addView(Ui.label(this, "À faire pour que l'alarme fonctionne :", 18f, Ui.RED, true))
+        for ((text, ok, action) in items) {
+            if (ok) {
+                perms.addView(Ui.label(this, "✅ $text", 15f, Ui.GREEN, true))
+            } else {
+                perms.addView(
+                    Ui.button(this, "❌  $text\nAppuyer ici", Ui.RED, 16f) { action() },
+                    LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(6); bottomMargin = d(6) }
+                )
+            }
+        }
+        if (!listenerOk()) {
+            perms.addView(Ui.label(this, "Si l'option est grisée dans les réglages : ouvre les infos de l'appli, " +
+                    "appuie sur ⋮ (3 points) puis « Autoriser les paramètres restreints ».", 14f, Ui.GRAY))
+            perms.addView(
+                Ui.button(this, "Ouvrir les infos de l'appli", Ui.GRAY, 15f) {
+                    openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+                },
+                LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(4); bottomMargin = d(8) }
+            )
+        }
+    }
+
+    // ---------- Liste des alertes ----------
+
     private fun refresh() {
+        refreshPerms()
         list.removeAllViews()
         val today = Store.today()
+        val now = Calendar.getInstance()
         val rules = Store.rules(this)
         if (rules.isEmpty()) {
-            list.addView(TextView(this).apply { text = "Aucune alerte. Appuie sur « + Nouvelle alerte »."; textSize = 16f; setPadding(dp(8), dp(24), dp(8), 0) })
+            list.addView(Ui.label(this, "Aucune alerte. Appuie sur « AJOUTER UNE ALERTE ».", 16f, Ui.GRAY))
+            return
         }
         for (rule in rules) {
             val count = Store.count(this, rule.id, today)
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = rounded(if (rule.enabled) "#FFFFFF" else "#ECEFF1", 20)
-                elevation = dp(3).toFloat()
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    .apply { setMargins(0, dp(6), 0, dp(6)) }
+            val active = rule.isActiveAt(now)
+            val card = Ui.card(this)
+
+            // Titre + interrupteur
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(Ui.label(this, rule.name, 22f, Ui.TEXT, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+            val sw = Switch(this).apply {
+                isChecked = rule.enabled
+                setOnCheckedChangeListener { _, on ->
+                    val all = Store.rules(this@MainActivity)
+                    all.firstOrNull { it.id == rule.id }?.enabled = on
+                    Store.saveRules(this@MainActivity, all)
+                    h.post { refresh() }
+                }
             }
-            card.addView(TextView(this).apply {
-                text = "${rule.name}"
-                textSize = 19f; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(if (rule.enabled) DARK else "#9E9E9E"))
-            })
-            card.addView(TextView(this).apply {
-                text = "${Apps.labelOf(rule.pkg).ifEmpty { "Toutes les applis" }} · « ${rule.match} » · plus de ${rule.threshold} notif."
-                textSize = 14f; setTextColor(Color.parseColor("#455A64")); setPadding(0, dp(4), 0, dp(2))
-            })
-            card.addView(TextView(this).apply {
-                text = "${rule.daysLabel()} · ${rule.timeLabel()}"
-                textSize = 14f; setTextColor(Color.parseColor("#455A64"))
-            })
+            top.addView(sw)
+            card.addView(top)
+
+            // Statut
+            val (chipText, chipColor) = when {
+                !rule.enabled -> "DÉSACTIVÉE" to Ui.GRAY
+                active -> "● SURVEILLANCE EN COURS" to Ui.GREEN
+                else -> "En attente (hors jours / heures)" to Ui.ORANGE
+            }
+            card.addView(Ui.chip(this, chipText, chipColor),
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(6); bottomMargin = d(8) })
+
+            val where = if (rule.scope == Rule.SCOPE_PARTOUT) "" else " (${Rule.scopeLabel(rule.scope)})"
+            card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)}$where : « ${rule.match} »", 17f))
+            card.addView(Ui.label(this, "${rule.daysLabel()}  ·  ${rule.timeLabel()}", 17f))
+            card.addView(Ui.label(this,
+                "Alarme dès ${rule.threshold} notifications  ·  Son ${if (rule.sound) "✔" else "✘"}  ·  " +
+                        "Écran ${if (rule.visual) "✔" else "✘"}", 15f, Ui.GRAY))
+
             // Compteur du jour
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = rule.threshold.coerceAtLeast(1); progress = count.coerceAtMost(rule.threshold)
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(
-                    if (count > rule.threshold) RED else if (count * 2 >= rule.threshold) ORANGE else GREEN))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)).apply { setMargins(0, dp(10), 0, dp(10)) }
+            val barColor = when {
+                count >= rule.threshold -> Ui.RED
+                active -> Ui.BLUE
+                else -> Ui.GRAY
             }
-            card.addView(bar)
-            card.addView(TextView(this).apply {
-                text = "Aujourd'hui : $count notification(s)" + if (count > rule.threshold) "  ⚠ seuil dépassé" else ""
-                textSize = 13f; setTextColor(Color.parseColor("#455A64"))
-            })
-            // Pastilles des 3 alarmes
-            val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, dp(6)) }
-            chips.addView(chip("🔊 Son", rule.sound && rule.enabled, GREEN))
-            chips.addView(chip("🔔 Cloche", rule.bell && rule.enabled, YELLOW, "#212121"))
-            chips.addView(chip("🟥 Écran", rule.visual && rule.enabled, RED))
-            card.addView(chips)
-            // Actions
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
-            row.addView(colorButton("Modifier", BLUE) { editRule(rule) })
-            row.addView(colorButton("Tester", ORANGE) { Alarm.fire(this@MainActivity, rule, rule.threshold + 1, "test", "notification de test") })
-            row.addView(colorButton("Supprimer", RED) { confirmDelete(rule) })
+            card.addView(Ui.label(this, "Aujourd'hui : $count / ${rule.threshold} notifications" +
+                    (if (count >= rule.threshold) "  —  ALARME DÉCLENCHÉE" else ""), 16f, barColor, true))
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = maxOf(rule.threshold, 1)
+                progress = minOf(count, rule.threshold)
+                progressTintList = ColorStateList.valueOf(barColor)
+            }
+            card.addView(bar, LinearLayout.LayoutParams(MATCH, d(14)).apply { topMargin = d(4); bottomMargin = d(12) })
+
+            // Détail par appli (aujourd'hui) : icône + nombre ; un clic ignore ou réactive cette appli
+            for ((pkg, n) in Store.appCounts(this, rule.id, today).entries.sortedByDescending { it.value }) {
+                val muted = pkg in rule.mutedApps
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, d(4), 0, d(4))
+                }
+                Rule.appIcon(this, pkg)?.let { icon ->
+                    line.addView(android.widget.ImageView(this).apply { setImageDrawable(icon) },
+                        LinearLayout.LayoutParams(d(32), d(32)).apply { rightMargin = d(10) })
+                }
+                line.addView(
+                    Ui.label(this, Rule.appLabel(this, pkg) + " : $n" + (if (muted) "  (ignorée — toucher pour réactiver)" else "  (toucher pour ignorer)"),
+                        16f, if (muted) Ui.GRAY else Ui.TEXT, !muted),
+                    LinearLayout.LayoutParams(0, WRAP, 1f)
+                )
+                line.setOnClickListener { Store.toggleMute(this, rule.id, pkg); h.post { refresh() } }
+                card.addView(line)
+            }
+
+            // Boutons
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun cell(text: String, color: Int, last: Boolean, action: () -> Unit) {
+                row.addView(Ui.button(this, text, color, 14f, action),
+                    LinearLayout.LayoutParams(0, d(56), 1f).apply { if (!last) rightMargin = d(8) })
+            }
+            cell("MODIFIER", Ui.BLUE, false) {
+                startActivity(Intent(this, EditActivity::class.java).putExtra("id", rule.id))
+            }
+            cell("TESTER", Ui.ORANGE, false) { Alarm.fire(this, rule, rule.threshold) }
+            cell("SUPPRIMER", Ui.RED, true) { confirmDelete(rule) }
             card.addView(row)
+
             list.addView(card)
         }
+    }
+
+    private fun quietText(): String {
+        val s = Store.quietStart(this)
+        return if (s < 0) "🌙  Silence la nuit : désactivé"
+        else "🌙  Silence la nuit : %02d h – %02d h".format(s / 60, Store.quietEnd(this) / 60)
+    }
+
+    /** Choix des horaires où l'alarme ne sonne pas (les messages restent comptés). */
+    private fun pickQuiet() {
+        val opts = listOf(
+            "Désactivé" to (-1 to -1),
+            "22 h – 7 h" to (1320 to 420),
+            "23 h – 7 h" to (1380 to 420),
+            "23 h – 8 h" to (1380 to 480),
+            "minuit – 6 h" to (0 to 360)
+        )
+        AlertDialog.Builder(this).setTitle("Pas de sonnerie pendant :")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, i ->
+                Store.saveQuiet(this, opts[i].second.first, opts[i].second.second)
+                recreate()
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    /** Les dernières notifications comptées, avec leur appli : pour vérifier ce qui a fait sonner l'alarme. */
+    private fun showHistory() {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
+        val hist = Store.history(this)
+        if (hist.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Dernières notifications")
+                .setMessage("Aucune notification comptée pour l'instant.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = hist.map { o ->
+            val quand = fmt.format(java.util.Date(o.optLong("t")))
+            "$quand · ${Rule.appLabel(this, o.optString("p"))} · ${o.optString("title")}"
+        }.toTypedArray()
+        // toucher une ligne ouvre la création d'alerte, pré-remplie avec ce nom et cette appli
+        AlertDialog.Builder(this).setTitle("Touche une notification pour créer une alerte")
+            .setItems(labels) { _, i ->
+                val o = hist[i]
+                startActivity(Intent(this, EditActivity::class.java)
+                    .putExtra("prefill_match", o.optString("title"))
+                    .putExtra("prefill_app", o.optString("p"))
+                    .putExtra("prefill_scope", Rule.SCOPE_EXACT))
+            }
+            .setNegativeButton("Fermer", null).show()
     }
 
     private fun confirmDelete(rule: Rule) {
@@ -185,76 +344,6 @@ class MainActivity : Activity() {
                 refresh()
             }.setNegativeButton("Annuler", null).show()
     }
-
-    /** Formulaire d'ajout / modification d'une alerte. */
-    private fun editRule(existing: Rule?) {
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        fun label(t: String) = form.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(Color.parseColor(DARK)); typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(10), 0, 0) })
-        fun field(value: String, numeric: Boolean = false): EditText = EditText(this).apply {
-            setText(value); if (numeric) inputType = InputType.TYPE_CLASS_NUMBER; form.addView(this)
-        }
-
-        label("Nom de l'alerte"); val name = field(existing?.name ?: "")
-        label("Application surveillée")
-        val appSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Apps.names.map { it.first })
-            setSelection(Apps.indexOf(existing?.pkg ?: Apps.names[0].second))
-            form.addView(this)
-        }
-        label("Expéditeur ou destinataire (nom du contact, du groupe ou du mot-clé)")
-        val match = field(existing?.match ?: "")
-        label("Alarme quand il y a plus de … notifications"); val threshold = field((existing?.threshold ?: 20).toString(), true)
-        label("Heure de début (HH:MM)"); val start = field(fmt(existing?.startMin ?: 7 * 60))
-        label("Heure de fin (HH:MM)"); val end = field(fmt(existing?.endMin ?: 15 * 60))
-        label("Jours actifs")
-        val dayNames = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
-        val dayBoxes = dayNames.mapIndexed { i, d ->
-            CheckBox(this).apply { text = d; isChecked = (existing?.days ?: Rule.DEFAULT_MONDAY) and (1 shl i) != 0; form.addView(this) }
-        }
-        label("Alarmes")
-        val sound = CheckBox(this).apply { text = "🔊 Son (alarme qui boucle)"; isChecked = existing?.sound ?: true; form.addView(this) }
-        val bell = CheckBox(this).apply { text = "🔔 Cloche (notification jaune)"; isChecked = existing?.bell ?: true; form.addView(this) }
-        val visual = CheckBox(this).apply { text = "🟥 Écran rouge clignotant"; isChecked = existing?.visual ?: true; form.addView(this) }
-        val enabled = CheckBox(this).apply { text = "Alerte activée"; isChecked = existing?.enabled ?: true; form.addView(this) }
-
-        AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "Nouvelle alerte" else "Modifier l'alerte")
-            .setView(ScrollView(this).apply { addView(form) })
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val s = parseTime(start.text.toString())
-                val e = parseTime(end.text.toString())
-                val th = threshold.text.toString().toIntOrNull()
-                val days = dayBoxes.foldIndexed(0) { i, acc, cb -> if (cb.isChecked) acc or (1 shl i) else acc }
-                if (match.text.isBlank() || s == null || e == null || th == null || days == 0 || e <= s) {
-                    Toast.makeText(this, "Champs invalides (mot-clé, heures HH:MM, fin après début, au moins un jour)", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                val all = Store.rules(this).toMutableList()
-                val rule = Rule(
-                    id = existing?.id ?: Store.nextId(this),
-                    name = name.text.toString().ifBlank { match.text.toString() },
-                    pkg = Apps.names[appSpinner.selectedItemPosition].second,
-                    match = match.text.toString().trim(),
-                    threshold = th, days = days, startMin = s, endMin = e,
-                    sound = sound.isChecked, bell = bell.isChecked, visual = visual.isChecked, enabled = enabled.isChecked
-                )
-                all.removeAll { it.id == rule.id }
-                all.add(rule)
-                Store.saveRules(this, all)
-                refresh()
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
-
-    private fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
-
-    private fun parseTime(s: String): Int? {
-        val p = s.trim().split(":")
-        if (p.size != 2) return null
-        val h = p[0].toIntOrNull() ?: return null
-        val m = p[1].toIntOrNull() ?: return null
-        if (h !in 0..23 || m !in 0..59) return null
-        return h * 60 + m
-    }
 }
+
+private data class Perm(val text: String, val ok: Boolean, val action: () -> Unit)

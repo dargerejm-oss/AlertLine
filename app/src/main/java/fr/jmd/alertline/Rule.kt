@@ -6,52 +6,56 @@ import org.json.JSONObject
 import java.text.Normalizer
 import java.util.Calendar
 
-/** Applications qu'on peut surveiller. Le vide signifie « toutes les applications ». */
-object Apps {
-    val names = listOf(
-        "LINE" to "jp.naver.line.android",
-        "WhatsApp" to "com.whatsapp",
-        "Messages (SMS)" to "com.google.android.apps.messaging",
-        "Messenger" to "com.facebook.orca",
-        "Telegram" to "org.telegram.messenger",
-        "Gmail" to "com.google.android.gm",
-        "Toutes les applications" to ""
-    )
-    fun indexOf(pkg: String): Int = names.indexOfFirst { it.second == pkg }.let { if (it < 0) 0 else it }
-    fun labelOf(pkg: String): String = names.firstOrNull { it.second == pkg }?.first ?: pkg
-}
-
-/** Une alerte : quelle application, quel contact/groupe, quand, et le seuil de notifications qui déclenche l'alarme. */
+/** Une alerte : quel contact/groupe LINE surveiller, quand, et combien de notifications déclenchent l'alarme. */
 data class Rule(
     val id: Long,
     var name: String,
-    var pkg: String,            // paquet de l'application surveillée ("" = toutes)
-    var match: String,          // texte cherché dans le titre/texte (expéditeur ou destinataire)
-    var threshold: Int,         // alarme quand le nombre de notifications DÉPASSE ce seuil
-    var days: Int,              // bit 0 = lundi ... bit 6 = dimanche
-    var startMin: Int,
+    var match: String,          // texte cherché dans le titre/texte de la notification LINE (expéditeur ou destinataire)
+    var threshold: Int,         // alarme dès que le nombre de notifications ATTEINT ce seuil
+    var days: Int,              // bitmask : bit 0 = lundi ... bit 6 = dimanche
+    var startMin: Int,          // minutes depuis minuit
     var endMin: Int,
-    var sound: Boolean,         // son (alarme qui boucle)
-    var bell: Boolean,          // cloche : notification jaune
-    var visual: Boolean,        // écran rouge clignotant
-    var enabled: Boolean
+    var sound: Boolean,
+    var visual: Boolean,
+    var enabled: Boolean,
+    var app: String = "",            // appli surveillée (nom du paquet Android) ; vide = toutes les applis
+    var mutedApps: List<String> = emptyList(),  // applis ignorées pour cette alerte (sans la supprimer)
+    var scope: String = SCOPE_PARTOUT,          // où chercher le mot : partout, titre, titre exact ou mention
+    var ringtone: String = ""                   // son de l'alarme choisi ; vide = son d'alarme par défaut
 ) {
+    /**
+     * Le mot-clé est-il dans cette notification ?
+     *  - partout : titre ou texte (défaut)
+     *  - titre : le nom de l'expéditeur ou du groupe contient le mot
+     *  - exact : le nom est exactement le mot (conversation privée avec cette personne)
+     *  - mention : le texte contient « @mot » (quelqu'un te cite dans un groupe)
+     */
+    fun matchesNotif(title: String, text: String): Boolean {
+        if (match.isBlank()) return false
+        val m = normalize(match)
+        return when (scope) {
+            SCOPE_TITRE -> normalize(title).contains(m)
+            SCOPE_EXACT -> normalize(title).trim() == m
+            SCOPE_MENTION -> normalize(text).contains("@$m")
+            else -> normalize("$title $text").contains(m)
+        }
+    }
+
     fun isActiveAt(cal: Calendar): Boolean {
         if (!enabled) return false
-        val dayBit = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val dayBit = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Calendar: dimanche=1 -> bit 6
         if (days and (1 shl dayBit) == 0) return false
         val now = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         return now >= startMin && now < endMin
     }
 
-    fun matchesApp(packageName: String): Boolean = pkg.isEmpty() || pkg == packageName
-
-    fun matchesText(text: String): Boolean =
+    fun matches(text: String): Boolean =
         match.isNotBlank() && normalize(text).contains(normalize(match))
 
     fun daysLabel(): String {
         val names = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
-        return names.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString(" ").ifEmpty { "aucun jour" }
+        return names.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString(" ")
+            .ifEmpty { "aucun jour" }
     }
 
     fun timeLabel(): String = "${fmt(startMin)} - ${fmt(endMin)}"
@@ -59,21 +63,53 @@ data class Rule(
     private fun fmt(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
     fun toJson(): JSONObject = JSONObject()
-        .put("id", id).put("name", name).put("pkg", pkg).put("match", match).put("threshold", threshold)
+        .put("id", id).put("name", name).put("match", match).put("threshold", threshold)
         .put("days", days).put("startMin", startMin).put("endMin", endMin)
-        .put("sound", sound).put("bell", bell).put("visual", visual).put("enabled", enabled)
+        .put("sound", sound).put("visual", visual).put("enabled", enabled).put("app", app)
+        .put("muted", JSONArray(mutedApps))
+        .put("scope", scope)
+        .put("ringtone", ringtone)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
+        const val LINE_PACKAGE = "jp.naver.line.android"
+        const val GMAIL_PACKAGE = "com.google.android.gm"
 
         fun fromJson(o: JSONObject) = Rule(
-            id = o.getLong("id"), name = o.getString("name"),
-            pkg = o.optString("pkg", Apps.names[0].second),
-            match = o.getString("match"), threshold = o.getInt("threshold"), days = o.getInt("days"),
+            id = o.getLong("id"), name = o.getString("name"), match = o.getString("match"),
+            threshold = o.getInt("threshold"), days = o.getInt("days"),
             startMin = o.getInt("startMin"), endMin = o.getInt("endMin"),
-            sound = o.getBoolean("sound"), bell = o.optBoolean("bell", true),
-            visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled")
+            sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled"),
+            app = o.optString("app", LINE_PACKAGE),   // anciennes alertes : LINE
+            mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+            scope = o.optString("scope", SCOPE_PARTOUT),
+            ringtone = o.optString("ringtone", "")
         )
+
+        const val SCOPE_PARTOUT = "partout"
+        const val SCOPE_TITRE = "titre"
+        const val SCOPE_EXACT = "exact"
+        const val SCOPE_MENTION = "mention"
+
+        fun scopeLabel(scope: String): String = when (scope) {
+            SCOPE_TITRE -> "expéditeur ou groupe contient"
+            SCOPE_EXACT -> "conversation privée avec"
+            SCOPE_MENTION -> "mention de"
+            else -> "partout"
+        }
+
+        /** Icône d'une appli installée (ou null si elle n'est plus là). */
+        fun appIcon(ctx: Context, pkg: String): android.graphics.drawable.Drawable? =
+            try { ctx.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
+
+        /** Nom affiché d'une appli surveillée (vide = toutes les applis). */
+        fun appLabel(ctx: Context, pkg: String): String {
+            if (pkg.isEmpty()) return "toutes les applis"
+            return try {
+                val pm = ctx.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) { pkg }
+        }
 
         fun normalize(s: String): String =
             Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
@@ -91,14 +127,22 @@ object Store {
         val raw = prefs(ctx).getString(KEY_RULES, null)
         if (raw == null) {
             val default = listOf(
-                Rule(1, "Pétanque", Apps.names[0].second, "pétanque", 20, Rule.DEFAULT_MONDAY, 7 * 60, 15 * 60,
-                    sound = true, bell = true, visual = true, enabled = true)
+                Rule(1, "Pétanque", "pétanque", 10, Rule.DEFAULT_MONDAY, 6 * 60, 15 * 60,
+                    sound = true, visual = true, enabled = true)
             )
             saveRules(ctx, default)
             return default.toMutableList()
         }
         val arr = JSONArray(raw)
-        return MutableList(arr.length()) { Rule.fromJson(arr.getJSONObject(it)) }
+        val list = MutableList(arr.length()) { Rule.fromJson(arr.getJSONObject(it)) }
+        // Ancienne alerte par défaut jamais modifiée (seuil 20, 7h-15h) : passe au réglage voulu (10, 6h-15h)
+        if (list.size == 1 && list[0].id == 1L && list[0].name == "Pétanque" &&
+            list[0].threshold == 20 && list[0].startMin == 7 * 60 && list[0].endMin == 15 * 60) {
+            list[0].threshold = 10
+            list[0].startMin = 6 * 60
+            saveRules(ctx, list)
+        }
+        return list
     }
 
     fun saveRules(ctx: Context, list: List<Rule>) {
@@ -109,6 +153,7 @@ object Store {
 
     fun nextId(ctx: Context): Long = (rules(ctx).maxOfOrNull { it.id } ?: 0L) + 1
 
+    /** Incrémente le compteur du jour pour une règle et renvoie la nouvelle valeur. */
     fun increment(ctx: Context, ruleId: Long, day: String): Int {
         val key = "count_${ruleId}_$day"
         val n = prefs(ctx).getInt(key, 0) + 1
@@ -116,8 +161,10 @@ object Store {
         return n
     }
 
-    fun count(ctx: Context, ruleId: Long, day: String): Int = prefs(ctx).getInt("count_${ruleId}_$day", 0)
+    fun count(ctx: Context, ruleId: Long, day: String): Int =
+        prefs(ctx).getInt("count_${ruleId}_$day", 0)
 
+    /** Vrai si l'alarme a déjà été déclenchée aujourd'hui pour cette règle (évite les répétitions). */
     fun markAlerted(ctx: Context, ruleId: Long, day: String): Boolean {
         val key = "alerted_${ruleId}_$day"
         if (prefs(ctx).getBoolean(key, false)) return false
@@ -125,11 +172,79 @@ object Store {
         return true
     }
 
+    /** Clés déjà comptées, pour ne pas compter deux fois la même notification. */
     fun seenKeys(ctx: Context): MutableList<String> =
         prefs(ctx).getString("seen", "")!!.split("\n").filter { it.isNotEmpty() }.toMutableList()
 
     fun saveSeenKeys(ctx: Context, keys: List<String>) {
         prefs(ctx).edit().putString("seen", keys.takeLast(300).joinToString("\n")).apply()
+    }
+
+    /** Horaires silencieux : pas de sonnerie entre start et end (minutes). start < 0 = désactivé. */
+    fun quietStart(ctx: Context): Int = prefs(ctx).getInt("quiet_start", -1)
+    fun quietEnd(ctx: Context): Int = prefs(ctx).getInt("quiet_end", -1)
+
+    fun saveQuiet(ctx: Context, start: Int, end: Int) {
+        prefs(ctx).edit().putInt("quiet_start", start).putInt("quiet_end", end).apply()
+    }
+
+    fun inQuietHours(ctx: Context): Boolean {
+        val s = quietStart(ctx)
+        val e = quietEnd(ctx)
+        if (s < 0 || e < 0) return false
+        val c = Calendar.getInstance()
+        val m = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        return if (s < e) m in s until e else (m >= s || m < e)   // la nuit passe minuit
+    }
+
+    /** Délai minimum entre deux sonneries d'une même alerte : une sonnerie à chaque message, sans rafale. */
+    const val DELAI_ALARME_MS = 60_000L
+
+    /** Vrai si l'alarme peut sonner maintenant pour cette alerte (délai écoulé depuis la dernière). */
+    fun alarmAllowed(ctx: Context, ruleId: Long): Boolean {
+        val key = "last_alarm_$ruleId"
+        val now = System.currentTimeMillis()
+        if (now - prefs(ctx).getLong(key, 0L) < DELAI_ALARME_MS) return false
+        prefs(ctx).edit().putLong(key, now).apply()
+        return true
+    }
+
+    /** Compteur par appli, pour une alerte et un jour. */
+    fun incrementApp(ctx: Context, ruleId: Long, day: String, pkg: String) {
+        val key = "pc_${ruleId}_${day}_$pkg"
+        prefs(ctx).edit().putInt(key, prefs(ctx).getInt(key, 0) + 1).apply()
+    }
+
+    /** Nombre de notifications par appli, pour une alerte et un jour. */
+    fun appCounts(ctx: Context, ruleId: Long, day: String): Map<String, Int> {
+        val prefix = "pc_${ruleId}_${day}_"
+        return prefs(ctx).all.mapNotNull { e ->
+            if (e.key.startsWith(prefix) && e.value is Int) e.key.removePrefix(prefix) to (e.value as Int) else null
+        }.toMap()
+    }
+
+    /** Historique des 60 dernières notifications comptées. */
+    fun addHistory(ctx: Context, pkg: String, title: String, text: String) {
+        val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
+        val out = JSONArray()
+        out.put(JSONObject().put("t", System.currentTimeMillis()).put("p", pkg)
+            .put("title", title.take(80)).put("text", text.take(120)))
+        for (i in 0 until minOf(arr.length(), 59)) out.put(arr.getJSONObject(i))
+        prefs(ctx).edit().putString("history", out.toString()).apply()
+    }
+
+    fun history(ctx: Context): List<JSONObject> {
+        val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
+        return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
+    /** Ignore une appli pour une alerte, ou la remet dans la surveillance. */
+    fun toggleMute(ctx: Context, ruleId: Long, pkg: String) {
+        val all = rules(ctx)
+        all.firstOrNull { it.id == ruleId }?.let { r ->
+            r.mutedApps = if (pkg in r.mutedApps) r.mutedApps - pkg else r.mutedApps + pkg
+        }
+        saveRules(ctx, all)
     }
 
     fun today(): String {
