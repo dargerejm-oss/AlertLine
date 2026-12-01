@@ -112,7 +112,16 @@ class EditActivity : Activity() {
         body.addView(Ui.label(this, "Nom du contact, du groupe ou de l'expéditeur (comme dans l'appli)", 14f, Ui.GRAY))
         etMatch = field("ex. pétanque, ou le nom de l'expéditeur", existing?.match ?: "")
         body.addView(etMatch, LinearLayout.LayoutParams(MATCH, WRAP))
-        body.addView(Ui.label(this, "Où chercher ce mot ?", 14f, Ui.GRAY))
+        // Options avancées : repliées par défaut pour garder l'écran simple
+        val adv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        val advToggle = Ui.button(this, "▼  Options avancées (où chercher le mot)", Ui.GRAY, 16f) {}
+        advToggle.setOnClickListener {
+            val open = adv.visibility != android.view.View.VISIBLE
+            adv.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
+            advToggle.text = if (open) "▲  Masquer les options avancées" else "▼  Options avancées (où chercher le mot)"
+        }
+        body.addView(advToggle, LinearLayout.LayoutParams(MATCH, d(52)).apply { topMargin = d(10) })
+        adv.addView(Ui.label(this, "Où chercher ce mot ?", 14f, Ui.GRAY))
         val scopeNames = listOf("Partout", "Nom de l'expéditeur ou du groupe", "Conversation privée (nom exact)", "Quelqu'un me cite (@)")
         val scopeValues = listOf(Rule.SCOPE_PARTOUT, Rule.SCOPE_TITRE, Rule.SCOPE_EXACT, Rule.SCOPE_MENTION)
         for (i in scopeValues.indices) {
@@ -125,9 +134,10 @@ class EditActivity : Activity() {
                 setOnClickListener { scope = scopeValues[i]; styleScopes() }
             }
             scopeChips.add(chip)
-            body.addView(chip, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(4) })
+            adv.addView(chip, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(4) })
         }
         styleScopes()
+        body.addView(adv)
         body.addView(Ui.label(this, "Nom de l'alerte (facultatif)", 14f, Ui.GRAY))
         etName = field("ex. Pétanque du lundi", existing?.name ?: "")
         body.addView(etName, LinearLayout.LayoutParams(MATCH, WRAP))
