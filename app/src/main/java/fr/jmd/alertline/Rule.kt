@@ -59,6 +59,16 @@ data class Rule(
         return now >= startMin && now < endMin
     }
 
+    /** Pourquoi cette notification n'a PAS compté pour cette alerte (null = elle compte). */
+    fun whyNot(pkg: String, title: String, text: String, at: Calendar): String? = when {
+        !enabled -> "l'alerte est désactivée"
+        app.isNotEmpty() && app != pkg -> "ce n'est pas l'appli surveillée"
+        pkg in mutedApps -> "cette appli est ignorée pour l'alerte"
+        !isActiveAt(at) -> "hors des jours ou des heures de surveillance"
+        !matchesNotif(title, text) -> "le mot « $match » n'apparaît pas (${scopeLabel(scope)})"
+        else -> null
+    }
+
     fun matches(text: String): Boolean =
         match.isNotBlank() && normalize(text).contains(normalize(match))
 
@@ -269,6 +279,46 @@ object Store {
     fun history(ctx: Context): List<JSONObject> {
         val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
         return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
+    /** Nombre de sonneries de répétition déjà programmées pour une alerte (pour s'arrêter seule). */
+    fun bumpRepeat(ctx: Context, ruleId: Long): Int {
+        val key = "repeat_$ruleId"
+        val n = prefs(ctx).getInt(key, 0) + 1
+        prefs(ctx).edit().putInt(key, n).apply()
+        return n
+    }
+    fun resetRepeat(ctx: Context, ruleId: Long) { prefs(ctx).edit().putInt("repeat_$ruleId", 0).apply() }
+
+    /** Historique des 40 dernières alarmes déclenchées. */
+    fun addAlarmLog(ctx: Context, name: String, count: Int, pkg: String, detail: String) {
+        val arr = JSONArray(prefs(ctx).getString("alarms", "[]") ?: "[]")
+        val out = JSONArray()
+        out.put(JSONObject().put("t", System.currentTimeMillis()).put("name", name)
+            .put("n", count).put("p", pkg).put("d", detail.take(100)))
+        for (i in 0 until minOf(arr.length(), 39)) out.put(arr.getJSONObject(i))
+        prefs(ctx).edit().putString("alarms", out.toString()).apply()
+    }
+    fun alarmLog(ctx: Context): List<JSONObject> {
+        val arr = JSONArray(prefs(ctx).getString("alarms", "[]") ?: "[]")
+        return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
+    /** Sauvegarde : toutes les alertes en un seul texte, et restauration depuis ce texte. */
+    fun exportRules(ctx: Context): String {
+        val arr = JSONArray()
+        rules(ctx).forEach { arr.put(it.toJson()) }
+        return "ALERTLINE:" + arr.toString()
+    }
+    fun importRules(ctx: Context, text: String): Int {
+        val t = text.trim()
+        if (!t.startsWith("ALERTLINE:")) return -1
+        return try {
+            val arr = JSONArray(t.removePrefix("ALERTLINE:"))
+            val list = List(arr.length()) { Rule.fromJson(arr.getJSONObject(it)) }
+            saveRules(ctx, list)
+            list.size
+        } catch (e: Exception) { -1 }
     }
 
     /** Ignore une appli pour une alerte, ou la remet dans la surveillance. */

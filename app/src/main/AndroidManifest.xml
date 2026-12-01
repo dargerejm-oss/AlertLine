@@ -11,6 +11,9 @@
     <!-- pour lister les applis installées (choix de l'appli à surveiller) -->
     <queries>
         <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
@@ -29,6 +32,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".XiaomiActivity"
+            android:exported="false" />
 
         <activity
             android:name=".HelpActivity"

@@ -75,6 +75,16 @@ class MainActivity : Activity() {
         )
 
         body.addView(
+            Ui.button(this, "📱  RÉGLAGES XIAOMI (à faire une fois)", Ui.ORANGE, 16f) {
+                startActivity(Intent(this, XiaomiActivity::class.java))
+            },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
+            Ui.button(this, "🔔  ALARMES DÉCLENCHÉES", Ui.GRAY, 16f) { showAlarmLog() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, "📜  VOIR LES DERNIÈRES NOTIFICATIONS", Ui.GRAY, 16f) { showHistory() },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
@@ -94,6 +104,10 @@ class MainActivity : Activity() {
         )
 
         body.addView(
+            Ui.button(this, "💾  SAUVEGARDER / RESTAURER MES ALERTES", Ui.GRAY, 16f) { backupDialog() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, quietText(), Ui.GRAY, 16f) { pickQuiet() },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
@@ -107,6 +121,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val p = getSharedPreferences("alertline_xiaomi", MODE_PRIVATE)
+        if (!p.getBoolean("proposed", false) && Build.MANUFACTURER.equals("xiaomi", true)) {
+            p.edit().putBoolean("proposed", true).apply()
+            AlertDialog.Builder(this).setTitle("Téléphone Xiaomi détecté")
+                .setMessage("Cinq réglages à faire une seule fois pour que l'alarme ne soit jamais coupée. On les fait maintenant ?")
+                .setPositiveButton("OUI, GUIDEZ-MOI") { _, _ -> startActivity(Intent(this, XiaomiActivity::class.java)) }
+                .setNegativeButton("Plus tard", null).show()
+        }
         h.post(tick)
         Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
     }
@@ -345,14 +367,55 @@ class MainActivity : Activity() {
         else "Service d'écoute : connecté le ${fmt.format(java.util.Date(c))}."
         val raw = Store.rawLog(this)
         val gm = raw.count { it.optString("p") == Rule.GMAIL_PACKAGE }
+        val rules = Store.rules(this)
         val body = "\n\nNotifications Gmail reçues (journal) : $gm\n" + if (raw.isEmpty()) "\n\nAucune notification reçue par l'application."
-        else "\n\nDernières notifications reçues (même sans correspondance) :\n\n" + raw.joinToString("\n\n") { o ->
+        else "\n\nDernières notifications reçues et ce qu'en a fait chaque alerte :\n\n" + raw.joinToString("\n\n") { o ->
+            val at = Calendar.getInstance().apply { timeInMillis = o.optLong("t") }
+            val verdicts = rules.joinToString("\n") { r ->
+                val why = r.whyNot(o.optString("p"), o.optString("title"), o.optString("text"), at)
+                "   ↳ « ${r.name} » : " + (why?.let { "non compté, $it" } ?: "compté ✔")
+            }
             "${fmt.format(java.util.Date(o.optLong("t")))} · ${Rule.appLabel(this, o.optString("p"))}\n" +
-            "${o.optString("title")} : ${o.optString("text")}"
+            "${o.optString("title")} : ${o.optString("text")}\n$verdicts"
         }
         AlertDialog.Builder(this).setTitle("Diagnostic")
             .setMessage(head + body)
             .setPositiveButton("OK", null).show()
+    }
+
+    private fun showAlarmLog() {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
+        val log = Store.alarmLog(this)
+        AlertDialog.Builder(this).setTitle("Alarmes déclenchées")
+            .setMessage(if (log.isEmpty()) "Aucune alarme déclenchée pour l'instant."
+            else log.joinToString("\n\n") { o ->
+                "${fmt.format(java.util.Date(o.optLong("t")))} · ${o.optString("name")}\n" +
+                "${o.optInt("n")} notifications ${Rule.appLabel(this, o.optString("p"))}" +
+                (o.optString("d").takeIf { it.isNotEmpty() }?.let { "\n« $it »" } ?: "")
+            })
+            .setPositiveButton("OK", null).show()
+    }
+
+    /** Sauvegarde : envoie toutes les alertes en texte (à garder dans un mail ou un message) ; restauration depuis le presse-papiers. */
+    private fun backupDialog() {
+        AlertDialog.Builder(this).setTitle("Mes alertes")
+            .setItems(arrayOf("Sauvegarder (envoyer par mail ou message)", "Restaurer (depuis le texte copié)")) { _, i ->
+                if (i == 0) {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Sauvegarde AlertLine")
+                        .putExtra(Intent.EXTRA_TEXT, Store.exportRules(this))
+                    startActivity(Intent.createChooser(send, "Envoyer la sauvegarde"))
+                } else {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    val txt = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
+                    val n = Store.importRules(this, txt)
+                    android.widget.Toast.makeText(this,
+                        if (n < 0) "Rien à restaurer : copiez d'abord le texte de la sauvegarde (il commence par ALERTLINE:)"
+                        else "$n alerte(s) restaurée(s)", android.widget.Toast.LENGTH_LONG).show()
+                    refresh()
+                }
+            }
+            .setNegativeButton("Fermer", null).show()
     }
 
     private fun showHistory() {

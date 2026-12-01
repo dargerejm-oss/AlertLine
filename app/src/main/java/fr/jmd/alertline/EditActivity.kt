@@ -32,6 +32,7 @@ class EditActivity : Activity() {
     private val scopeChips = mutableListOf<TextView>()
 
     companion object {
+        private const val SUGGESTED_WORD = "ALARME"
         private const val OTHER = "*autre*"
         private const val REQ_RINGTONE = 7
         // "" = toutes les applis ; les autres = paquets Android des applis courantes
@@ -102,6 +103,27 @@ class EditActivity : Activity() {
             setPadding(d(14), d(14), d(14), d(14))
         }
 
+        // 0. Modèles : un appui remplit tout
+        title("Modèle tout prêt (facultatif)")
+        val tplRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun tpl(text: String, color: Int, last: Boolean, action: () -> Unit) {
+            tplRow.addView(Ui.button(this, text, color, 14f, action),
+                LinearLayout.LayoutParams(0, d(64), 1f).apply { if (!last) rightMargin = d(6) })
+        }
+        tpl("💬 Groupe\nLINE", Ui.GREEN, false) {
+            applyTemplate(Rule.LINE_PACKAGE, Rule.SCOPE_TITRE, "", 10)
+            toast("Écrivez le nom du groupe LINE à l'étape 1, puis le nombre de messages (étape 2).")
+        }
+        tpl("✉ Mail avec\nun mot-clé", Ui.BLUE, false) {
+            applyTemplate(Rule.GMAIL_PACKAGE, Rule.SCOPE_PARTOUT, SUGGESTED_WORD, 1)
+            toast("Alarme dès qu'un mail contient « $SUGGESTED_WORD ». Pensez à envoyer les consignes (en bas).")
+        }
+        tpl("👤 Un contact\nprécis", Ui.ORANGE, true) {
+            applyTemplate("", Rule.SCOPE_EXACT, "", 1)
+            toast("Écrivez le nom exact du contact à l'étape 1.")
+        }
+        body.addView(tplRow)
+
         // 1. Qui surveiller
         title("1. Quelle appli surveiller ?")
         val appRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -122,6 +144,12 @@ class EditActivity : Activity() {
         etMatch = field("ex. pétanque, ou le nom de l'expéditeur",
             existing?.match ?: intent.getStringExtra("prefill_match") ?: "")
         body.addView(etMatch, LinearLayout.LayoutParams(MATCH, WRAP))
+        body.addView(
+            Ui.button(this, "👆  CHOISIR PARMI LES NOTIFICATIONS REÇUES", Ui.BLUE, 15f) { pickFromNotifications() },
+            LinearLayout.LayoutParams(MATCH, d(52)).apply { topMargin = d(8) })
+        body.addView(
+            Ui.button(this, "Utiliser le mot suggéré : $SUGGESTED_WORD", Ui.GRAY, 15f) { etMatch.setText(SUGGESTED_WORD) },
+            LinearLayout.LayoutParams(MATCH, d(48)).apply { topMargin = d(6) })
         // Options avancées : repliées par défaut pour garder l'écran simple
         val adv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
         val advToggle = Ui.button(this, "▼  Options avancées (où chercher le mot)", Ui.GRAY, 16f) {}
@@ -238,6 +266,16 @@ class EditActivity : Activity() {
         body.addView(visual)
         body.addView(enabled)
 
+        // Pour que les autres sachent comment déclencher l'alarme
+        title("6. Dire aux autres comment faire")
+        body.addView(Ui.label(this, "Un message tout prêt à leur envoyer : quel mot écrire, où, et combien de fois.", 14f, Ui.GRAY))
+        body.addView(
+            Ui.button(this, "📨  ENVOYER LES CONSIGNES", Ui.BLUE, 17f) { shareInstructions() },
+            LinearLayout.LayoutParams(MATCH, d(60)).apply { topMargin = d(6) })
+        body.addView(
+            Ui.button(this, "✉  ENVOYER UN MAIL DE TEST", Ui.ORANGE, 17f) { sendTestMail() },
+            LinearLayout.LayoutParams(MATCH, d(60)).apply { topMargin = d(8) })
+
         // Boutons
         body.addView(
             Ui.button(this, "ENREGISTRER", Ui.GREEN, 22f) {
@@ -251,6 +289,68 @@ class EditActivity : Activity() {
         )
 
         setContentView(scroll)
+    }
+
+    /** Remplit l'écran avec un modèle (appli, où chercher, mot, seuil) ; jours et heures : toujours, 24 h/24. */
+    private fun applyTemplate(pkg: String, sc: String, word: String, thr: Int) {
+        app = pkg; scope = sc; threshold = thr
+        days = 0b1111111; startMin = 0; endMin = 24 * 60
+        etMatch.setText(word)
+        styleApps(); styleScopes(); styleDays(); showTimes(); showThreshold()
+    }
+
+    /** Liste des dernières notifications reçues : on touche celle qu'on veut surveiller. */
+    private fun pickFromNotifications() {
+        val raw = Store.rawLog(this).filter { it.optString("title").isNotBlank() && it.optString("p") != packageName }
+        if (raw.isEmpty()) {
+            toast("Aucune notification reçue pour l'instant. Demandez à quelqu'un de vous écrire, puis revenez ici.")
+            return
+        }
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
+        val labels = raw.map { o ->
+            "${fmt.format(java.util.Date(o.optLong("t")))} · ${Rule.appLabel(this, o.optString("p"))}\n" +
+                    "${o.optString("title")} : ${o.optString("text").take(50)}"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Touchez la notification à surveiller")
+            .setItems(labels) { _, i ->
+                val o = raw[i]
+                app = o.optString("p"); scope = Rule.SCOPE_TITRE
+                etMatch.setText(o.optString("title"))
+                styleApps(); styleScopes()
+                toast("Alerte réglée sur « ${o.optString("title")} » (nom de l'expéditeur ou du groupe).")
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    /** Texte clair pour les autres : que faire pour déclencher l'alarme. */
+    private fun instructionsText(): String {
+        val word = etMatch.text.toString().trim().ifEmpty { SUGGESTED_WORD }
+        val appName = if (app.isEmpty()) "une appli" else Rule.appLabel(this, app)
+        val many = if (threshold <= 1) "un seul message suffit" else "il faut $threshold messages"
+        return when {
+            app == Rule.GMAIL_PACKAGE ->
+                "Pour déclencher mon alarme : envoyez-moi un mail avec le mot « $word » dans l'objet ($many)."
+            scope == Rule.SCOPE_MENTION ->
+                "Pour déclencher mon alarme : écrivez @$word dans votre message sur $appName ($many)."
+            else ->
+                "Pour déclencher mon alarme : écrivez-moi sur $appName en mentionnant « $word » ($many)."
+        }
+    }
+
+    private fun shareInstructions() {
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, instructionsText())
+        startActivity(android.content.Intent.createChooser(send, "Envoyer les consignes"))
+    }
+
+    /** Ouvre un mail déjà écrit avec le bon objet : il reste à mettre votre adresse et envoyer. */
+    private fun sendTestMail() {
+        val word = etMatch.text.toString().trim().ifEmpty { SUGGESTED_WORD }
+        val i = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, word)
+            .putExtra(android.content.Intent.EXTRA_TEXT, "Test AlertLine")
+        try { startActivity(i) } catch (_: Exception) { toast("Aucune appli mail trouvée") }
+        toast("Mettez votre propre adresse comme destinataire, puis envoyez. Envoyez-le depuis une AUTRE adresse si possible.")
     }
 
     private fun showThreshold() {

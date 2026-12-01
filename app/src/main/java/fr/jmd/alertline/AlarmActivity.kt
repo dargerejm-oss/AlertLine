@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
@@ -13,21 +14,38 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
+import android.speech.tts.TextToSpeech
 import android.os.Vibrator
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 /** Écran d'alarme plein écran : clignote en rouge/noir, son qui boucle, vibration, jusqu'à arrêt. */
 class AlarmActivity : Activity() {
+
+    companion object {
+        const val REPEAT_MS = 2 * 60_000L   // la sonnerie revient toutes les 2 minutes
+        const val REPEAT_MAX = 15           // puis s'arrête d'elle-même (30 minutes)
+    }
 
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var flashOn = false
     private lateinit var root: LinearLayout
     private var visual = true
+    private var tts: TextToSpeech? = null
+    private var vol = 0.3f
+    /** Le son monte doucement pendant une dizaine de secondes, puis reste au maximum. */
+    private val ramp = object : Runnable {
+        override fun run() {
+            vol = minOf(1f, vol + 0.07f)
+            player?.setVolume(vol, vol)
+            if (vol < 1f) handler.postDelayed(this, 700)
+        }
+    }
     private val flash = object : Runnable {
         override fun run() {
             if (visual) {
@@ -96,8 +114,50 @@ class AlarmActivity : Activity() {
         setContentView(root)
 
         if (visual) handler.post(flash)
-        if (sound) startSound()
+        if (sound) {
+            maxAlarmVolume()
+            startSound()
+            speak("Alarme $name. $count notifications.")
+            scheduleRepeat(ruleId, REPEAT_MS)   // sonne de nouveau dans 2 min si personne n'arrête
+        }
         startVibration()
+    }
+
+    /** Remet le volume « alarme » d'Android au maximum (il est séparé du volume sonnerie). */
+    private fun maxAlarmVolume() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        } catch (_: Exception) {}
+    }
+
+    /** Dit l'alarme à voix haute (sur le volume alarme), après quelques secondes de sonnerie. */
+    private fun speak(text: String) {
+        try {
+            tts = TextToSpeech(this) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.FRENCH
+                    tts?.setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    handler.postDelayed({ tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "alertline") }, 3500)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun snoozeIntent(ruleId: Long): android.app.PendingIntent {
+        val i = Intent(this, SnoozeReceiver::class.java).putExtras(intent)
+        return android.app.PendingIntent.getBroadcast(
+            this, ruleId.toInt() + 100_000, i,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Programme la prochaine sonnerie (répétition ou « rappeler »), au plus REPEAT_MAX fois. */
+    private fun scheduleRepeat(ruleId: Long, delayMs: Long) {
+        if (Store.bumpRepeat(this, ruleId) > REPEAT_MAX) return
+        val am = getSystemService(android.app.AlarmManager::class.java)
+        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delayMs, snoozeIntent(ruleId))
     }
 
     private fun startSound() {
@@ -112,9 +172,11 @@ class AlarmActivity : Activity() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             setDataSource(this@AlarmActivity, uri)
             isLooping = true
+            setVolume(vol, vol)
             prepare()
             start()
         }
+        handler.postDelayed(ramp, 700)
     }
 
     private fun startVibration() {
@@ -130,23 +192,25 @@ class AlarmActivity : Activity() {
     /** Relance la même alarme dans 5 minutes (avec le même message). */
     private fun snooze(ruleId: Long) {
         val am = getSystemService(android.app.AlarmManager::class.java)
-        val i = android.content.Intent(this, SnoozeReceiver::class.java).putExtras(intent)
-        val pi = android.app.PendingIntent.getBroadcast(
-            this, ruleId.toInt() + 100_000, i,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5 * 60_000L, pi)
+        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5 * 60_000L, snoozeIntent(ruleId))
         Alarm.cancel(this, ruleId)
         android.widget.Toast.makeText(this, "Alarme relancée dans 5 minutes", android.widget.Toast.LENGTH_SHORT).show()
         finish()
     }
 
     private fun stopAndClose(ruleId: Long) {
+        // arrêt voulu : on annule la répétition programmée
+        getSystemService(android.app.AlarmManager::class.java).cancel(snoozeIntent(ruleId))
+        Store.resetRepeat(this, ruleId)
         Alarm.cancel(this, ruleId)
         finish()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(flash)
+        handler.removeCallbacks(ramp)
+        tts?.runCatching { stop(); shutdown() }
+        tts = null
         player?.runCatching { stop(); release() }
         player = null
         (getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.cancel()
