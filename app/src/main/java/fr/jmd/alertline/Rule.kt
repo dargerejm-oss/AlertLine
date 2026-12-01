@@ -177,6 +177,18 @@ object Store {
         prefs(ctx).edit().putString("seen", keys.takeLast(300).joinToString("\n")).apply()
     }
 
+    /** Délai minimum entre deux sonneries d'une même alerte : une sonnerie à chaque message, sans rafale. */
+    const val DELAI_ALARME_MS = 60_000L
+
+    /** Vrai si l'alarme peut sonner maintenant pour cette alerte (délai écoulé depuis la dernière). */
+    fun alarmAllowed(ctx: Context, ruleId: Long): Boolean {
+        val key = "last_alarm_$ruleId"
+        val now = System.currentTimeMillis()
+        if (now - prefs(ctx).getLong(key, 0L) < DELAI_ALARME_MS) return false
+        prefs(ctx).edit().putLong(key, now).apply()
+        return true
+    }
+
     /** Compteur par appli, pour une alerte et un jour. */
     fun incrementApp(ctx: Context, ruleId: Long, day: String, pkg: String) {
         val key = "pc_${ruleId}_${day}_$pkg"

@@ -35,7 +35,7 @@ class LineNotificationListener : NotificationListenerService() {
             val count = Store.increment(this, rule.id, day)
             Store.incrementApp(this, rule.id, day, pkg)
             Store.addHistory(this, pkg, title, text)
-            if (count >= rule.threshold && Store.markAlerted(this, rule.id, day)) {
+            if (count >= rule.threshold && Store.alarmAllowed(this, rule.id)) {
                 Alarm.fire(this, rule, count, pkg)
             }
         }
