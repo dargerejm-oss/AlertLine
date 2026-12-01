@@ -36,7 +36,8 @@ object Alarm {
             })
     }
 
-    fun fire(ctx: Context, rule: Rule, count: Int) {
+    /** pkg = l'appli qui a fait sonner l'alarme (utile quand l'alerte surveille « toutes les applis ») */
+    fun fire(ctx: Context, rule: Rule, count: Int, pkg: String = rule.app) {
         createChannels(ctx)
         val intent = Intent(ctx, AlarmActivity::class.java).apply {
             putExtra("name", rule.name)
@@ -45,7 +46,7 @@ object Alarm {
             putExtra("sound", rule.sound)
             putExtra("visual", rule.visual)
             putExtra("ruleId", rule.id)
-            putExtra("app", rule.app)
+            putExtra("app", pkg)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pi = PendingIntent.getActivity(
@@ -57,7 +58,7 @@ object Alarm {
         val notif = builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("ALERTE : ${rule.name}")
-            .setContentText("$count notifications ${Rule.appLabel(ctx, rule.app)} (seuil ${rule.threshold})")
+            .setContentText("$count notifications ${Rule.appLabel(ctx, pkg)} (seuil ${rule.threshold})")
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setAutoCancel(true)

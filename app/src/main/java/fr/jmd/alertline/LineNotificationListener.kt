@@ -28,11 +28,15 @@ class LineNotificationListener : NotificationListenerService() {
 
         val now = Calendar.getInstance()
         val day = Store.today()
+        val pkg = sbn.packageName
         for (rule in Store.rules(this)) {
-            if ((rule.app.isNotEmpty() && rule.app != sbn.packageName) || !rule.isActiveAt(now) || !rule.matches(haystack)) continue
+            if ((rule.app.isNotEmpty() && rule.app != pkg) || pkg in rule.mutedApps) continue
+            if (!rule.isActiveAt(now) || !rule.matches(haystack)) continue
             val count = Store.increment(this, rule.id, day)
+            Store.incrementApp(this, rule.id, day, pkg)
+            Store.addHistory(this, pkg, title, text)
             if (count >= rule.threshold && Store.markAlerted(this, rule.id, day)) {
-                Alarm.fire(this, rule, count)
+                Alarm.fire(this, rule, count, pkg)
             }
         }
     }

@@ -18,7 +18,8 @@ data class Rule(
     var sound: Boolean,
     var visual: Boolean,
     var enabled: Boolean,
-    var app: String = ""             // appli surveillée (nom du paquet Android) ; vide = toutes les applis
+    var app: String = "",            // appli surveillée (nom du paquet Android) ; vide = toutes les applis
+    var mutedApps: List<String> = emptyList()   // applis ignorées pour cette alerte (sans la supprimer)
 ) {
     fun isActiveAt(cal: Calendar): Boolean {
         if (!enabled) return false
@@ -45,6 +46,7 @@ data class Rule(
         .put("id", id).put("name", name).put("match", match).put("threshold", threshold)
         .put("days", days).put("startMin", startMin).put("endMin", endMin)
         .put("sound", sound).put("visual", visual).put("enabled", enabled).put("app", app)
+        .put("muted", JSONArray(mutedApps))
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
@@ -56,8 +58,13 @@ data class Rule(
             threshold = o.getInt("threshold"), days = o.getInt("days"),
             startMin = o.getInt("startMin"), endMin = o.getInt("endMin"),
             sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled"),
-            app = o.optString("app", LINE_PACKAGE)   // anciennes alertes : LINE
+            app = o.optString("app", LINE_PACKAGE),   // anciennes alertes : LINE
+            mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
         )
+
+        /** Icône d'une appli installée (ou null si elle n'est plus là). */
+        fun appIcon(ctx: Context, pkg: String): android.graphics.drawable.Drawable? =
+            try { ctx.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
 
         /** Nom affiché d'une appli surveillée (vide = toutes les applis). */
         fun appLabel(ctx: Context, pkg: String): String {
@@ -135,6 +142,44 @@ object Store {
 
     fun saveSeenKeys(ctx: Context, keys: List<String>) {
         prefs(ctx).edit().putString("seen", keys.takeLast(300).joinToString("\n")).apply()
+    }
+
+    /** Compteur par appli, pour une alerte et un jour. */
+    fun incrementApp(ctx: Context, ruleId: Long, day: String, pkg: String) {
+        val key = "pc_${ruleId}_${day}_$pkg"
+        prefs(ctx).edit().putInt(key, prefs(ctx).getInt(key, 0) + 1).apply()
+    }
+
+    /** Nombre de notifications par appli, pour une alerte et un jour. */
+    fun appCounts(ctx: Context, ruleId: Long, day: String): Map<String, Int> {
+        val prefix = "pc_${ruleId}_${day}_"
+        return prefs(ctx).all.mapNotNull { e ->
+            if (e.key.startsWith(prefix) && e.value is Int) e.key.removePrefix(prefix) to (e.value as Int) else null
+        }.toMap()
+    }
+
+    /** Historique des 60 dernières notifications comptées. */
+    fun addHistory(ctx: Context, pkg: String, title: String, text: String) {
+        val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
+        val out = JSONArray()
+        out.put(JSONObject().put("t", System.currentTimeMillis()).put("p", pkg)
+            .put("title", title.take(80)).put("text", text.take(120)))
+        for (i in 0 until minOf(arr.length(), 59)) out.put(arr.getJSONObject(i))
+        prefs(ctx).edit().putString("history", out.toString()).apply()
+    }
+
+    fun history(ctx: Context): List<JSONObject> {
+        val arr = JSONArray(prefs(ctx).getString("history", "[]") ?: "[]")
+        return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
+    /** Ignore une appli pour une alerte, ou la remet dans la surveillance. */
+    fun toggleMute(ctx: Context, ruleId: Long, pkg: String) {
+        val all = rules(ctx)
+        all.firstOrNull { it.id == ruleId }?.let { r ->
+            r.mutedApps = if (pkg in r.mutedApps) r.mutedApps - pkg else r.mutedApps + pkg
+        }
+        saveRules(ctx, all)
     }
 
     fun today(): String {

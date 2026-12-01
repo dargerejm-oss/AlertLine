@@ -74,6 +74,11 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10); bottomMargin = d(10) }
         )
 
+        body.addView(
+            Ui.button(this, "📜  VOIR LES DERNIÈRES NOTIFICATIONS", Ui.GRAY, 16f) { showHistory() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+
         body.addView(Ui.label(this, "Mes alertes", 22f, Ui.BLUE, true))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(list)
@@ -229,6 +234,27 @@ class MainActivity : Activity() {
             }
             card.addView(bar, LinearLayout.LayoutParams(MATCH, d(14)).apply { topMargin = d(4); bottomMargin = d(12) })
 
+            // Détail par appli (aujourd'hui) : icône + nombre ; un clic ignore ou réactive cette appli
+            for ((pkg, n) in Store.appCounts(this, rule.id, today).entries.sortedByDescending { it.value }) {
+                val muted = pkg in rule.mutedApps
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, d(4), 0, d(4))
+                }
+                Rule.appIcon(this, pkg)?.let { icon ->
+                    line.addView(android.widget.ImageView(this).apply { setImageDrawable(icon) },
+                        LinearLayout.LayoutParams(d(32), d(32)).apply { rightMargin = d(10) })
+                }
+                line.addView(
+                    Ui.label(this, Rule.appLabel(this, pkg) + " : $n" + (if (muted) "  (ignorée — toucher pour réactiver)" else "  (toucher pour ignorer)"),
+                        16f, if (muted) Ui.GRAY else Ui.TEXT, !muted),
+                    LinearLayout.LayoutParams(0, WRAP, 1f)
+                )
+                line.setOnClickListener { Store.toggleMute(this, rule.id, pkg); h.post { refresh() } }
+                card.addView(line)
+            }
+
             // Boutons
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             fun cell(text: String, color: Int, last: Boolean, action: () -> Unit) {
@@ -244,6 +270,18 @@ class MainActivity : Activity() {
 
             list.addView(card)
         }
+    }
+
+    /** Les dernières notifications comptées, avec leur appli : pour vérifier ce qui a fait sonner l'alarme. */
+    private fun showHistory() {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
+        val hist = Store.history(this)
+        val text = if (hist.isEmpty()) "Aucune notification comptée pour l'instant." else hist.joinToString("\n\n") { o ->
+            val when_ = fmt.format(java.util.Date(o.optLong("t")))
+            "$when_  ·  ${Rule.appLabel(this, o.optString("p"))}\n${o.optString("title")}  ${o.optString("text")}"
+        }
+        AlertDialog.Builder(this).setTitle("Dernières notifications").setMessage(text)
+            .setPositiveButton("OK", null).show()
     }
 
     private fun confirmDelete(rule: Rule) {
