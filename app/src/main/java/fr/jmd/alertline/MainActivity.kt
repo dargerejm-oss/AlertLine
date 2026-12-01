@@ -78,6 +78,12 @@ class MainActivity : Activity() {
             Ui.button(this, "📜  VOIR LES DERNIÈRES NOTIFICATIONS", Ui.GRAY, 16f) { showHistory() },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
+        body.addView(
+            Ui.button(this, "❓  MODE D'EMPLOI", Ui.BLUE, 16f) {
+                startActivity(Intent(this, HelpActivity::class.java))
+            },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
 
         body.addView(Ui.label(this, "Mes alertes", 22f, Ui.BLUE, true))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
