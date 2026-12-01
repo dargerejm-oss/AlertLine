@@ -26,11 +26,14 @@ class EditActivity : Activity() {
     private var endMin = 15 * 60
     private var app = Rule.LINE_PACKAGE
     private var scope = Rule.SCOPE_PARTOUT
+    private var ringtone = ""
+    private lateinit var btnRingtone: Button
     private val appChips = mutableListOf<TextView>()
     private val scopeChips = mutableListOf<TextView>()
 
     companion object {
         private const val OTHER = "*autre*"
+        private const val REQ_RINGTONE = 7
         // "" = toutes les applis ; les autres = paquets Android des applis courantes
         private val APP_CHOICES = listOf("", Rule.LINE_PACKAGE, Rule.GMAIL_PACKAGE, "com.whatsapp", OTHER)
         private val APP_NAMES = listOf("Toutes", "LINE", "Gmail", "WhatsApp", "Autre…")
@@ -57,6 +60,12 @@ class EditActivity : Activity() {
             threshold = it.threshold; days = it.days; startMin = it.startMin; endMin = it.endMin
             app = it.app
             scope = it.scope
+            ringtone = it.ringtone
+        }
+        // Création depuis l'historique : on pré-remplit le nom, l'appli et la recherche exacte
+        if (existing == null) {
+            intent.getStringExtra("prefill_app")?.let { app = it }
+            intent.getStringExtra("prefill_scope")?.let { scope = it }
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
@@ -110,7 +119,8 @@ class EditActivity : Activity() {
         body.addView(appRow)
         styleApps()
         body.addView(Ui.label(this, "Nom du contact, du groupe ou de l'expéditeur (comme dans l'appli)", 14f, Ui.GRAY))
-        etMatch = field("ex. pétanque, ou le nom de l'expéditeur", existing?.match ?: "")
+        etMatch = field("ex. pétanque, ou le nom de l'expéditeur",
+            existing?.match ?: intent.getStringExtra("prefill_match") ?: "")
         body.addView(etMatch, LinearLayout.LayoutParams(MATCH, WRAP))
         // Options avancées : repliées par défaut pour garder l'écran simple
         val adv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
@@ -221,6 +231,9 @@ class EditActivity : Activity() {
             text = "Alerte activée"; textSize = 18f; isChecked = existing?.enabled ?: true
             setPadding(0, d(10), 0, d(10))
         }
+        // Son de cette alerte
+        btnRingtone = Ui.button(this, sonLabel(), Ui.BLUE, 16f) { pickRingtone() }
+        body.addView(btnRingtone, LinearLayout.LayoutParams(MATCH, d(56)).apply { topMargin = d(8) })
         body.addView(sound)
         body.addView(visual)
         body.addView(enabled)
@@ -242,6 +255,30 @@ class EditActivity : Activity() {
 
     private fun showThreshold() {
         tvThreshold.text = "$threshold notifications"
+    }
+
+    private fun sonLabel(): String =
+        "🎵  Son : " + if (ringtone.isEmpty()) "par défaut" else "personnalisé (toucher pour changer)"
+
+    /** Ouvre le choix de sonnerie du téléphone (la réponse arrive dans onActivityResult). */
+    private fun pickRingtone() {
+        val i = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Son de l'alerte")
+            if (ringtone.isNotEmpty()) putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, android.net.Uri.parse(ringtone))
+        }
+        startActivityForResult(i, REQ_RINGTONE)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_RINGTONE && resultCode == RESULT_OK) {
+            val uri = data?.getParcelableExtra<android.net.Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            ringtone = uri?.toString() ?: ""   // vide = « par défaut » choisi
+            btnRingtone.text = sonLabel()
+        }
     }
 
     private fun styleScopes() {
@@ -320,7 +357,7 @@ class EditActivity : Activity() {
             match = match,
             threshold = threshold, days = days, startMin = startMin, endMin = endMin,
             sound = sound, visual = visual, enabled = enabled, app = app,
-            mutedApps = existing?.mutedApps ?: emptyList(), scope = scope
+            mutedApps = existing?.mutedApps ?: emptyList(), scope = scope, ringtone = ringtone
         )
         all.removeAll { it.id == rule.id }
         all.add(rule)

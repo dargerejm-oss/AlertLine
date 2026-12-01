@@ -35,7 +35,8 @@ class LineNotificationListener : NotificationListenerService() {
             val count = Store.increment(this, rule.id, day)
             Store.incrementApp(this, rule.id, day, pkg)
             Store.addHistory(this, pkg, title, text)
-            if (count >= rule.threshold && Store.alarmAllowed(this, rule.id)) {
+            // pendant les horaires silencieux : on compte, mais on ne sonne pas
+            if (count >= rule.threshold && !Store.inQuietHours(this) && Store.alarmAllowed(this, rule.id)) {
                 Alarm.fire(this, rule, count, pkg)
             }
         }

@@ -88,7 +88,10 @@ class AlarmActivity : Activity() {
     }
 
     private fun startSound() {
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+        // son choisi pour cette alerte, sinon le son d'alarme du téléphone
+        val chosen = intent.getStringExtra("ringtone")?.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) }
+        val uri = chosen
+            ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         player = MediaPlayer().apply {
             setAudioAttributes(AudioAttributes.Builder()

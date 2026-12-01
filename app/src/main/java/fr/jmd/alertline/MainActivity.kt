@@ -89,6 +89,11 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
 
+        body.addView(
+            Ui.button(this, quietText(), Ui.GRAY, 16f) { pickQuiet() },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+
         body.addView(Ui.label(this, "Mes alertes", 22f, Ui.BLUE, true))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(list)
@@ -283,16 +288,53 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun quietText(): String {
+        val s = Store.quietStart(this)
+        return if (s < 0) "🌙  Silence la nuit : désactivé"
+        else "🌙  Silence la nuit : %02d h – %02d h".format(s / 60, Store.quietEnd(this) / 60)
+    }
+
+    /** Choix des horaires où l'alarme ne sonne pas (les messages restent comptés). */
+    private fun pickQuiet() {
+        val opts = listOf(
+            "Désactivé" to (-1 to -1),
+            "22 h – 7 h" to (1320 to 420),
+            "23 h – 7 h" to (1380 to 420),
+            "23 h – 8 h" to (1380 to 480),
+            "minuit – 6 h" to (0 to 360)
+        )
+        AlertDialog.Builder(this).setTitle("Pas de sonnerie pendant :")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, i ->
+                Store.saveQuiet(this, opts[i].second.first, opts[i].second.second)
+                recreate()
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
     /** Les dernières notifications comptées, avec leur appli : pour vérifier ce qui a fait sonner l'alarme. */
     private fun showHistory() {
         val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE)
         val hist = Store.history(this)
-        val text = if (hist.isEmpty()) "Aucune notification comptée pour l'instant." else hist.joinToString("\n\n") { o ->
-            val when_ = fmt.format(java.util.Date(o.optLong("t")))
-            "$when_  ·  ${Rule.appLabel(this, o.optString("p"))}\n${o.optString("title")}  ${o.optString("text")}"
+        if (hist.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Dernières notifications")
+                .setMessage("Aucune notification comptée pour l'instant.")
+                .setPositiveButton("OK", null).show()
+            return
         }
-        AlertDialog.Builder(this).setTitle("Dernières notifications").setMessage(text)
-            .setPositiveButton("OK", null).show()
+        val labels = hist.map { o ->
+            val quand = fmt.format(java.util.Date(o.optLong("t")))
+            "$quand · ${Rule.appLabel(this, o.optString("p"))} · ${o.optString("title")}"
+        }.toTypedArray()
+        // toucher une ligne ouvre la création d'alerte, pré-remplie avec ce nom et cette appli
+        AlertDialog.Builder(this).setTitle("Touche une notification pour créer une alerte")
+            .setItems(labels) { _, i ->
+                val o = hist[i]
+                startActivity(Intent(this, EditActivity::class.java)
+                    .putExtra("prefill_match", o.optString("title"))
+                    .putExtra("prefill_app", o.optString("p"))
+                    .putExtra("prefill_scope", Rule.SCOPE_EXACT))
+            }
+            .setNegativeButton("Fermer", null).show()
     }
 
     private fun confirmDelete(rule: Rule) {

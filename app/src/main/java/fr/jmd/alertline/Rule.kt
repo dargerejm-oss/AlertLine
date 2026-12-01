@@ -20,7 +20,8 @@ data class Rule(
     var enabled: Boolean,
     var app: String = "",            // appli surveillée (nom du paquet Android) ; vide = toutes les applis
     var mutedApps: List<String> = emptyList(),  // applis ignorées pour cette alerte (sans la supprimer)
-    var scope: String = SCOPE_PARTOUT           // où chercher le mot : partout, titre, titre exact ou mention
+    var scope: String = SCOPE_PARTOUT,          // où chercher le mot : partout, titre, titre exact ou mention
+    var ringtone: String = ""                   // son de l'alarme choisi ; vide = son d'alarme par défaut
 ) {
     /**
      * Le mot-clé est-il dans cette notification ?
@@ -67,6 +68,7 @@ data class Rule(
         .put("sound", sound).put("visual", visual).put("enabled", enabled).put("app", app)
         .put("muted", JSONArray(mutedApps))
         .put("scope", scope)
+        .put("ringtone", ringtone)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
@@ -80,7 +82,8 @@ data class Rule(
             sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled"),
             app = o.optString("app", LINE_PACKAGE),   // anciennes alertes : LINE
             mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
-            scope = o.optString("scope", SCOPE_PARTOUT)
+            scope = o.optString("scope", SCOPE_PARTOUT),
+            ringtone = o.optString("ringtone", "")
         )
 
         const val SCOPE_PARTOUT = "partout"
@@ -175,6 +178,23 @@ object Store {
 
     fun saveSeenKeys(ctx: Context, keys: List<String>) {
         prefs(ctx).edit().putString("seen", keys.takeLast(300).joinToString("\n")).apply()
+    }
+
+    /** Horaires silencieux : pas de sonnerie entre start et end (minutes). start < 0 = désactivé. */
+    fun quietStart(ctx: Context): Int = prefs(ctx).getInt("quiet_start", -1)
+    fun quietEnd(ctx: Context): Int = prefs(ctx).getInt("quiet_end", -1)
+
+    fun saveQuiet(ctx: Context, start: Int, end: Int) {
+        prefs(ctx).edit().putInt("quiet_start", start).putInt("quiet_end", end).apply()
+    }
+
+    fun inQuietHours(ctx: Context): Boolean {
+        val s = quietStart(ctx)
+        val e = quietEnd(ctx)
+        if (s < 0 || e < 0) return false
+        val c = Calendar.getInstance()
+        val m = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        return if (s < e) m in s until e else (m >= s || m < e)   // la nuit passe minuit
     }
 
     /** Délai minimum entre deux sonneries d'une même alerte : une sonnerie à chaque message, sans rafale. */
