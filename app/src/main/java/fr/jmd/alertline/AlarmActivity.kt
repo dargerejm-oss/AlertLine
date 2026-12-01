@@ -51,6 +51,8 @@ class AlarmActivity : Activity() {
         val count = intent.getIntExtra("count", 0)
         val threshold = intent.getIntExtra("threshold", 0)
         val ruleId = intent.getLongExtra("ruleId", 0L)
+        val source = intent.getStringExtra("source") ?: ""
+        val detail = intent.getStringExtra("detail") ?: ""
         val sound = intent.getBooleanExtra("sound", true)
         visual = intent.getBooleanExtra("visual", true)
 
@@ -69,7 +71,7 @@ class AlarmActivity : Activity() {
             setPadding(0, 32, 0, 16)
         })
         root.addView(TextView(this).apply {
-            text = "$count notifications LINE (seuil : $threshold)"
+            text = "$count notifications de $source (seuil : $threshold)\n$detail"
             textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         })
         root.addView(Button(this).apply {

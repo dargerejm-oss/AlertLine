@@ -6,14 +6,14 @@ import android.service.notification.StatusBarNotification
 import java.util.Calendar
 
 /**
- * Écoute les notifications de LINE. Pour chaque règle active (jour/heure) dont le nom
- * apparaît dans le titre ou le texte, incrémente le compteur du jour et déclenche
+ * Écoute les notifications des applications. Pour chaque alerte active (jour/heure, application)
+ * dont le texte apparaît dans le titre ou le corps, incrémente le compteur du jour et déclenche
  * l'alarme dès que le nombre DÉPASSE le seuil.
  */
 class LineNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != LINE_PACKAGE) return
+        if (sbn.packageName == packageName) return // ignore nos propres alarmes
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
@@ -26,18 +26,18 @@ class LineNotificationListener : NotificationListenerService() {
         seen.add(uniqueKey)
         Store.saveSeenKeys(this, seen)
 
+        val sourceLabel = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        } catch (_: Exception) { sbn.packageName }
+
         val now = Calendar.getInstance()
         val day = Store.today()
         for (rule in Store.rules(this)) {
-            if (!rule.isActiveAt(now) || !rule.matches(haystack)) continue
+            if (!rule.isActiveAt(now) || !rule.matchesApp(sbn.packageName) || !rule.matchesText(haystack)) continue
             val count = Store.increment(this, rule.id, day)
             if (count > rule.threshold && Store.markAlerted(this, rule.id, day)) {
-                Alarm.fire(this, rule, count)
+                Alarm.fire(this, rule, count, sourceLabel, (title + " : " + text).trim(' ', ':').take(140))
             }
         }
-    }
-
-    companion object {
-        const val LINE_PACKAGE = "jp.naver.line.android"
     }
 }
