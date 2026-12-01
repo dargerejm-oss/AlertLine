@@ -17,7 +17,8 @@ data class Rule(
     var endMin: Int,
     var sound: Boolean,
     var visual: Boolean,
-    var enabled: Boolean
+    var enabled: Boolean,
+    var app: String = ""             // appli surveillée (nom du paquet Android) ; vide = toutes les applis
 ) {
     fun isActiveAt(cal: Calendar): Boolean {
         if (!enabled) return false
@@ -43,17 +44,29 @@ data class Rule(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("match", match).put("threshold", threshold)
         .put("days", days).put("startMin", startMin).put("endMin", endMin)
-        .put("sound", sound).put("visual", visual).put("enabled", enabled)
+        .put("sound", sound).put("visual", visual).put("enabled", enabled).put("app", app)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
+        const val LINE_PACKAGE = "jp.naver.line.android"
+        const val GMAIL_PACKAGE = "com.google.android.gm"
 
         fun fromJson(o: JSONObject) = Rule(
             id = o.getLong("id"), name = o.getString("name"), match = o.getString("match"),
             threshold = o.getInt("threshold"), days = o.getInt("days"),
             startMin = o.getInt("startMin"), endMin = o.getInt("endMin"),
-            sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled")
+            sound = o.getBoolean("sound"), visual = o.getBoolean("visual"), enabled = o.getBoolean("enabled"),
+            app = o.optString("app", LINE_PACKAGE)   // anciennes alertes : LINE
         )
+
+        /** Nom affiché d'une appli surveillée (vide = toutes les applis). */
+        fun appLabel(ctx: Context, pkg: String): String {
+            if (pkg.isEmpty()) return "toutes les applis"
+            return try {
+                val pm = ctx.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) { pkg }
+        }
 
         fun normalize(s: String): String =
             Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()

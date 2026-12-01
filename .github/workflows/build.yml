@@ -17,7 +17,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Préparer la clé de signature fixe (secrets GitHub)
+        if: ${{ secrets.ALERTLINE_KEYSTORE_B64 != '' }}
+        env:
+          KS_B64: ${{ secrets.ALERTLINE_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/alertline.jks"
+          echo "ALERTLINE_KEYSTORE=$RUNNER_TEMP/alertline.jks" >> "$GITHUB_ENV"
+
       - name: Build debug APK
+        env:
+          ALERTLINE_STORE_PASS: ${{ secrets.ALERTLINE_STORE_PASS }}
+          ALERTLINE_KEY_ALIAS: ${{ secrets.ALERTLINE_KEY_ALIAS }}
+          ALERTLINE_KEY_PASS: ${{ secrets.ALERTLINE_KEY_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon

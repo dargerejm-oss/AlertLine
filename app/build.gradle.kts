@@ -11,11 +11,33 @@ android {
         applicationId = "fr.jmd.alertline"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        // numéro de fabrication = numéro de la fabrication GitHub (sert à la mise à jour automatique)
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = maxOf(2, build)
+        versionName = "1.2"
+        buildConfigField("int", "BUILD_NUMBER", "$build")
+    }
+
+    buildFeatures { buildConfig = true }
+
+    // Clé de signature FIXE (fournie par GitHub, jamais dans le dépôt) : sans elle, une mise à jour
+    // ne s'installe pas par-dessus la version précédente.
+    signingConfigs {
+        create("fixe") {
+            val ks = System.getenv("ALERTLINE_KEYSTORE")
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = System.getenv("ALERTLINE_STORE_PASS")
+                keyAlias = System.getenv("ALERTLINE_KEY_ALIAS")
+                keyPassword = System.getenv("ALERTLINE_KEY_PASS")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (System.getenv("ALERTLINE_KEYSTORE") != null) signingConfig = signingConfigs.getByName("fixe")
+        }
         release {
             isMinifyEnabled = false
         }

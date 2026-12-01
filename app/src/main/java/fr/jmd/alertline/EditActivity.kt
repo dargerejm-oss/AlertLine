@@ -24,6 +24,15 @@ class EditActivity : Activity() {
     private var days = Rule.DEFAULT_MONDAY
     private var startMin = 6 * 60
     private var endMin = 15 * 60
+    private var app = Rule.LINE_PACKAGE
+    private val appChips = mutableListOf<TextView>()
+
+    companion object {
+        private const val OTHER = "*autre*"
+        // "" = toutes les applis ; les autres = paquets Android des applis courantes
+        private val APP_CHOICES = listOf("", Rule.LINE_PACKAGE, Rule.GMAIL_PACKAGE, "com.whatsapp", OTHER)
+        private val APP_NAMES = listOf("Toutes", "LINE", "Gmail", "WhatsApp", "Autre…")
+    }
 
     private lateinit var etMatch: EditText
     private lateinit var etName: EditText
@@ -44,6 +53,7 @@ class EditActivity : Activity() {
         existing = Store.rules(this).firstOrNull { it.id == id }
         existing?.let {
             threshold = it.threshold; days = it.days; startMin = it.startMin; endMin = it.endMin
+            app = it.app
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
@@ -81,9 +91,23 @@ class EditActivity : Activity() {
         }
 
         // 1. Qui surveiller
-        title("1. Qui surveiller sur LINE ?")
-        body.addView(Ui.label(this, "Nom du contact ou du groupe (comme dans LINE)", 14f, Ui.GRAY))
-        etMatch = field("ex. pétanque", existing?.match ?: "")
+        title("1. Quelle appli surveiller ?")
+        val appRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, pkg) in APP_CHOICES.withIndex()) {
+            val chip = TextView(this).apply {
+                text = APP_NAMES[i]
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setOnClickListener { if (pkg == OTHER) pickApp() else { app = pkg; styleApps() } }
+            }
+            appChips.add(chip)
+            appRow.addView(chip, LinearLayout.LayoutParams(0, d(58), 1f).apply { setMargins(d(2), d(6), d(2), 0) })
+        }
+        body.addView(appRow)
+        styleApps()
+        body.addView(Ui.label(this, "Nom du contact, du groupe ou de l'expéditeur (comme dans l'appli)", 14f, Ui.GRAY))
+        etMatch = field("ex. pétanque, ou le nom de l'expéditeur", existing?.match ?: "")
         body.addView(etMatch, LinearLayout.LayoutParams(MATCH, WRAP))
         body.addView(Ui.label(this, "Nom de l'alerte (facultatif)", 14f, Ui.GRAY))
         etName = field("ex. Pétanque du lundi", existing?.name ?: "")
@@ -187,6 +211,36 @@ class EditActivity : Activity() {
         tvThreshold.text = "$threshold notifications"
     }
 
+    private fun styleApps() {
+        for ((i, chip) in appChips.withIndex()) {
+            val pkg = APP_CHOICES[i]
+            val on = if (pkg == OTHER) app.isNotEmpty() && app !in APP_CHOICES else app == pkg
+            chip.setTextColor(if (on) Color.WHITE else Ui.TEXT)
+            chip.background = Ui.rounded(this, if (on) Ui.BLUE else Ui.LIGHT, 12f)
+        }
+    }
+
+    /** Liste de toutes les applis installées : on choisit celle qu'on veut surveiller. */
+    private fun pickApp() {
+        val pm = packageManager
+        val launch = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(launch, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Quelle appli surveiller ?")
+            .setItems(apps.map { it.second }.toTypedArray()) { _, i ->
+                app = apps[i].first
+                if (appChips.isNotEmpty()) styleApps()
+                // l'appli choisie n'est pas dans les raccourcis : on l'affiche dans le bouton « Autre »
+                appChips.last().text = apps[i].second.take(12)
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
     private fun styleDays() {
         for ((i, chip) in chips.withIndex()) {
             val on = (days and (1 shl i)) != 0
@@ -213,7 +267,7 @@ class EditActivity : Activity() {
     private fun save(sound: Boolean, visual: Boolean, enabled: Boolean) {
         val match = etMatch.text.toString().trim()
         when {
-            match.isEmpty() -> return toast("Écris le nom du contact ou du groupe LINE (étape 1)")
+            match.isEmpty() -> return toast("Écris le nom du contact, du groupe ou de l'expéditeur (étape 1)")
             days == 0 -> return toast("Choisis au moins un jour (étape 3)")
             endMin <= startMin -> return toast("L'heure de fin doit être après l'heure de début (étape 4)")
         }
@@ -223,7 +277,7 @@ class EditActivity : Activity() {
             name = etName.text.toString().trim().ifBlank { match },
             match = match,
             threshold = threshold, days = days, startMin = startMin, endMin = endMin,
-            sound = sound, visual = visual, enabled = enabled
+            sound = sound, visual = visual, enabled = enabled, app = app
         )
         all.removeAll { it.id == rule.id }
         all.add(rule)

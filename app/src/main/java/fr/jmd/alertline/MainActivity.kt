@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             setPadding(d(20), d(30), d(20), d(22))
         }
         header.addView(Ui.label(this, "AlertLine", 34f, Color.WHITE, true))
-        header.addView(Ui.label(this, "Surveille LINE et sonne l'alarme", 16f, Color.WHITE))
+        header.addView(Ui.label(this, "Surveille tes applis et sonne l'alarme", 16f, Color.WHITE))
         col.addView(header)
 
         val body = LinearLayout(this).apply {
@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         body.addView(list)
 
         setContentView(scroll)
+        Updater.check(this)
     }
 
     override fun onResume() {
@@ -123,7 +124,7 @@ class MainActivity : Activity() {
         perms.removeAllViews()
         val pkg = Uri.parse("package:$packageName")
         val items = listOf(
-            Perm("Accès aux notifications LINE", listenerOk()) {
+            Perm("Accès aux notifications des applis", listenerOk()) {
                 openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             },
             Perm("Autoriser les notifications", notifOk()) {
@@ -139,7 +140,7 @@ class MainActivity : Activity() {
         val missing = items.filter { !it.ok }
         if (missing.isEmpty()) {
             val c = Ui.card(this)
-            c.addView(Ui.label(this, "✅ Tout est prêt : AlertLine surveille LINE", 17f, Ui.GREEN, true))
+            c.addView(Ui.label(this, "✅ Tout est prêt : AlertLine surveille tes applis", 17f, Ui.GREEN, true))
             perms.addView(c)
             return
         }
@@ -207,7 +208,7 @@ class MainActivity : Activity() {
             card.addView(Ui.chip(this, chipText, chipColor),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(6); bottomMargin = d(8) })
 
-            card.addView(Ui.label(this, "LINE : « ${rule.match} »", 17f))
+            card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)} : « ${rule.match} »", 17f))
             card.addView(Ui.label(this, "${rule.daysLabel()}  ·  ${rule.timeLabel()}", 17f))
             card.addView(Ui.label(this,
                 "Alarme dès ${rule.threshold} notifications  ·  Son ${if (rule.sound) "✔" else "✘"}  ·  " +

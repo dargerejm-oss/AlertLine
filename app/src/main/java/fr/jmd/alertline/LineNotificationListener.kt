@@ -6,14 +6,14 @@ import android.service.notification.StatusBarNotification
 import java.util.Calendar
 
 /**
- * Écoute les notifications de LINE. Pour chaque règle active (jour/heure) dont le nom
- * apparaît dans le titre ou le texte, incrémente le compteur du jour et déclenche
- * l'alarme dès que le nombre ATTEINT le seuil.
+ * Écoute les notifications de LINE et de Gmail. Pour chaque règle active (jour/heure) de la
+ * même appli dont le nom apparaît dans le titre ou le texte, incrémente le compteur du jour et
+ * déclenche l'alarme dès que le nombre ATTEINT le seuil.
  */
 class LineNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != LINE_PACKAGE) return
+        if (sbn.packageName == packageName) return   // pas les notifications d'AlertLine elles-mêmes
         val extras = sbn.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
@@ -29,7 +29,7 @@ class LineNotificationListener : NotificationListenerService() {
         val now = Calendar.getInstance()
         val day = Store.today()
         for (rule in Store.rules(this)) {
-            if (!rule.isActiveAt(now) || !rule.matches(haystack)) continue
+            if ((rule.app.isNotEmpty() && rule.app != sbn.packageName) || !rule.isActiveAt(now) || !rule.matches(haystack)) continue
             val count = Store.increment(this, rule.id, day)
             if (count >= rule.threshold && Store.markAlerted(this, rule.id, day)) {
                 Alarm.fire(this, rule, count)
@@ -37,7 +37,4 @@ class LineNotificationListener : NotificationListenerService() {
         }
     }
 
-    companion object {
-        const val LINE_PACKAGE = "jp.naver.line.android"
-    }
 }

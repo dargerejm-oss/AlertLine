@@ -45,6 +45,7 @@ object Alarm {
             putExtra("sound", rule.sound)
             putExtra("visual", rule.visual)
             putExtra("ruleId", rule.id)
+            putExtra("app", rule.app)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pi = PendingIntent.getActivity(
@@ -56,7 +57,7 @@ object Alarm {
         val notif = builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("ALERTE : ${rule.name}")
-            .setContentText("$count notifications LINE (seuil ${rule.threshold})")
+            .setContentText("$count notifications ${Rule.appLabel(ctx, rule.app)} (seuil ${rule.threshold})")
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
             .setAutoCancel(true)
