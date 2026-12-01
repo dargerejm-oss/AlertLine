@@ -67,6 +67,10 @@ class EditActivity : Activity() {
         if (existing == null) {
             intent.getStringExtra("prefill_app")?.let { app = it }
             intent.getStringExtra("prefill_scope")?.let { scope = it }
+            if (intent.hasExtra("prefill_threshold")) threshold = intent.getIntExtra("prefill_threshold", threshold)
+            if (intent.hasExtra("prefill_days")) days = intent.getIntExtra("prefill_days", days)
+            if (intent.hasExtra("prefill_start")) startMin = intent.getIntExtra("prefill_start", startMin)
+            if (intent.hasExtra("prefill_end")) endMin = intent.getIntExtra("prefill_end", endMin)
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG) }
@@ -123,6 +127,16 @@ class EditActivity : Activity() {
             toast("Écrivez le nom exact du contact à l'étape 1.")
         }
         body.addView(tplRow)
+        val tplRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tplRow2.addView(Ui.button(this, "📞 Appel manqué\nrépété", Ui.RED, 14f) {
+            applyTemplate("", Rule.SCOPE_PARTOUT, "manqu|missed", 2)
+            toast("Sonne dès 2 appels manqués. Pour une seule personne, écrivez : manqu+paul|missed+paul")
+        }, LinearLayout.LayoutParams(0, d(64), 1f).apply { rightMargin = d(6) })
+        tplRow2.addView(Ui.button(this, "💬 SMS d'un\nnuméro", Ui.GRAY, 14f) {
+            applyTemplate(Rule.smsPackage(this), Rule.SCOPE_TITRE, "", 1)
+            toast("Écrivez le nom ou touchez « Choisir parmi les notifications reçues » pour prendre le numéro.")
+        }, LinearLayout.LayoutParams(0, d(64), 1f))
+        body.addView(tplRow2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(6) })
 
         // 1. Qui surveiller
         title("1. Quelle appli surveiller ?")
@@ -177,7 +191,7 @@ class EditActivity : Activity() {
         styleScopes()
         body.addView(adv)
         body.addView(Ui.label(this, "Nom de l'alerte (facultatif)", 14f, Ui.GRAY))
-        etName = field("ex. Pétanque du lundi", existing?.name ?: "")
+        etName = field("ex. Pétanque du lundi", existing?.name ?: intent.getStringExtra("prefill_name") ?: "")
         body.addView(etName, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // 2. Seuil
@@ -262,8 +276,23 @@ class EditActivity : Activity() {
         // Son de cette alerte
         btnRingtone = Ui.button(this, sonLabel(), Ui.BLUE, 16f) { pickRingtone() }
         body.addView(btnRingtone, LinearLayout.LayoutParams(MATCH, d(56)).apply { topMargin = d(8) })
+        val vibrate = Switch(this).apply {
+            text = "Vibration"; textSize = 18f; isChecked = existing?.vibrate ?: true
+            setPadding(0, d(10), 0, d(10))
+        }
+        val flash = Switch(this).apply {
+            text = "Flash de la lampe (clignote)"; textSize = 18f; isChecked = existing?.flash ?: false
+            setPadding(0, d(10), 0, d(10))
+        }
+        val ramp = Switch(this).apply {
+            text = "Le volume monte doucement"; textSize = 18f; isChecked = existing?.rampVolume ?: true
+            setPadding(0, d(10), 0, d(10))
+        }
         body.addView(sound)
+        body.addView(ramp)
+        body.addView(vibrate)
         body.addView(visual)
+        body.addView(flash)
         body.addView(enabled)
 
         // Pour que les autres sachent comment déclencher l'alarme
@@ -279,7 +308,7 @@ class EditActivity : Activity() {
         // Boutons
         body.addView(
             Ui.button(this, "ENREGISTRER", Ui.GREEN, 22f) {
-                save(sound.isChecked, visual.isChecked, enabled.isChecked)
+                save(sound.isChecked, visual.isChecked, enabled.isChecked, vibrate.isChecked, flash.isChecked, ramp.isChecked)
             },
             LinearLayout.LayoutParams(MATCH, d(72)).apply { topMargin = d(24) }
         )
@@ -443,7 +472,7 @@ class EditActivity : Activity() {
         ).show()
     }
 
-    private fun save(sound: Boolean, visual: Boolean, enabled: Boolean) {
+    private fun save(sound: Boolean, visual: Boolean, enabled: Boolean, vibrate: Boolean, flash: Boolean, ramp: Boolean) {
         val match = etMatch.text.toString().trim()
         when {
             match.isEmpty() -> return toast("Écris le nom du contact, du groupe ou de l'expéditeur (étape 1)")
@@ -457,7 +486,8 @@ class EditActivity : Activity() {
             match = match,
             threshold = threshold, days = days, startMin = startMin, endMin = endMin,
             sound = sound, visual = visual, enabled = enabled, app = app,
-            mutedApps = existing?.mutedApps ?: emptyList(), scope = scope, ringtone = ringtone
+            mutedApps = existing?.mutedApps ?: emptyList(), scope = scope, ringtone = ringtone,
+            vibrate = vibrate, flash = flash, rampVolume = ramp
         )
         all.removeAll { it.id == rule.id }
         all.add(rule)

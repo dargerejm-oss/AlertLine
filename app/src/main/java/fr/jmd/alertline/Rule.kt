@@ -21,7 +21,10 @@ data class Rule(
     var app: String = "",            // appli surveillée (nom du paquet Android) ; vide = toutes les applis
     var mutedApps: List<String> = emptyList(),  // applis ignorées pour cette alerte (sans la supprimer)
     var scope: String = SCOPE_PARTOUT,          // où chercher le mot : partout, titre, titre exact ou mention
-    var ringtone: String = ""                   // son de l'alarme choisi ; vide = son d'alarme par défaut
+    var ringtone: String = "",                  // son de l'alarme choisi ; vide = son d'alarme par défaut
+    var vibrate: Boolean = true,                // vibration
+    var flash: Boolean = false,                 // lampe torche qui clignote
+    var rampVolume: Boolean = true              // le volume monte doucement
 ) {
     /**
      * Le mot-clé est-il dans cette notification ?
@@ -32,13 +35,18 @@ data class Rule(
      */
     fun matchesNotif(title: String, text: String): Boolean {
         if (match.isBlank()) return false
-        val m = normalize(match)
-        return when (scope) {
-            SCOPE_TITRE -> normalize(title).contains(m)
-            SCOPE_EXACT -> normalize(title).trim() == m
-            SCOPE_MENTION -> normalize(text).contains("@$m")
-            else -> normalize("$title $text").contains(m)
+        // « a|b » = l'un OU l'autre ; « a+b » = les DEUX mots (ex. manqu+paul|missed+paul)
+        return normalize(match).split("|").any { alt ->
+            val parts = alt.split("+").map { it.trim() }.filter { it.isNotEmpty() }
+            parts.isNotEmpty() && parts.all { partMatches(it, title, text) }
         }
+    }
+
+    private fun partMatches(m: String, title: String, text: String): Boolean = when (scope) {
+        SCOPE_TITRE -> normalize(title).contains(m)
+        SCOPE_EXACT -> normalize(title).trim() == m
+        SCOPE_MENTION -> normalize(text).contains("@$m")
+        else -> normalize("$title $text").contains(m)
     }
 
     /** Cette notification compte-t-elle pour cette alerte ? (bonne appli, pas ignorée, bon jour/heure, bon mot) */
@@ -89,6 +97,7 @@ data class Rule(
         .put("muted", JSONArray(mutedApps))
         .put("scope", scope)
         .put("ringtone", ringtone)
+        .put("vibrate", vibrate).put("flash", flash).put("ramp", rampVolume)
 
     companion object {
         const val DEFAULT_MONDAY = 0b0000001
@@ -103,7 +112,10 @@ data class Rule(
             app = o.optString("app", LINE_PACKAGE),   // anciennes alertes : LINE
             mutedApps = o.optJSONArray("muted")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
             scope = o.optString("scope", SCOPE_PARTOUT),
-            ringtone = o.optString("ringtone", "")
+            ringtone = o.optString("ringtone", ""),
+            vibrate = o.optBoolean("vibrate", true),
+            flash = o.optBoolean("flash", false),
+            rampVolume = o.optBoolean("ramp", true)
         )
 
         const val SCOPE_PARTOUT = "partout"
@@ -130,6 +142,11 @@ data class Rule(
                 pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
             } catch (e: Exception) { pkg }
         }
+
+        /** Appli de SMS installée sur le téléphone (vide si aucune trouvée). */
+        fun smsPackage(ctx: Context): String =
+            listOf("com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging")
+                .firstOrNull { try { ctx.packageManager.getPackageInfo(it, 0); true } catch (e: Exception) { false } } ?: ""
 
         fun normalize(s: String): String =
             Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()

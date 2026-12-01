@@ -37,7 +37,20 @@ class AlarmActivity : Activity() {
     private lateinit var root: LinearLayout
     private var visual = true
     private var tts: TextToSpeech? = null
+    private var vibrate = true
+    private var flashOpt = false
+    private var rampOpt = true
+    private var camId: String? = null
+    private var torchOn = false
     private var vol = 0.3f
+    /** Lampe torche qui clignote (option « flash »). */
+    private val torch = object : Runnable {
+        override fun run() {
+            torchOn = !torchOn
+            setTorch(torchOn)
+            handler.postDelayed(this, 300)
+        }
+    }
     /** Le son monte doucement pendant une dizaine de secondes, puis reste au maximum. */
     private val ramp = object : Runnable {
         override fun run() {
@@ -73,6 +86,10 @@ class AlarmActivity : Activity() {
         val app = intent.getStringExtra("app") ?: ""
         val sound = intent.getBooleanExtra("sound", true)
         visual = intent.getBooleanExtra("visual", true)
+        vibrate = intent.getBooleanExtra("vibrate", true)
+        flashOpt = intent.getBooleanExtra("flash", false)
+        rampOpt = intent.getBooleanExtra("ramp", true)
+        if (!rampOpt) vol = 1f
 
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -118,9 +135,20 @@ class AlarmActivity : Activity() {
             maxAlarmVolume()
             startSound()
             speak("Alarme $name. $count notifications.")
-            scheduleRepeat(ruleId, REPEAT_MS)   // sonne de nouveau dans 2 min si personne n'arrête
         }
-        startVibration()
+        if (vibrate) startVibration()
+        if (flashOpt) handler.post(torch)
+        scheduleRepeat(ruleId, REPEAT_MS)   // l'alarme revient dans 2 min si personne n'arrête
+    }
+
+    private fun setTorch(on: Boolean) {
+        try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            if (camId == null) camId = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            camId?.let { cm.setTorchMode(it, on) }
+        } catch (_: Exception) {}
     }
 
     /** Remet le volume « alarme » d'Android au maximum (il est séparé du volume sonnerie). */
@@ -176,7 +204,7 @@ class AlarmActivity : Activity() {
             prepare()
             start()
         }
-        handler.postDelayed(ramp, 700)
+        if (rampOpt) handler.postDelayed(ramp, 700)
     }
 
     private fun startVibration() {
@@ -209,6 +237,8 @@ class AlarmActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(flash)
         handler.removeCallbacks(ramp)
+        handler.removeCallbacks(torch)
+        if (flashOpt) setTorch(false)
         tts?.runCatching { stop(); shutdown() }
         tts = null
         player?.runCatching { stop(); release() }

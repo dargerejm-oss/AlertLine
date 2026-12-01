@@ -49,6 +49,9 @@ object Alarm {
             putExtra("app", pkg)
             putExtra("detail", detail)
             putExtra("ringtone", rule.ringtone)
+            putExtra("vibrate", rule.vibrate)
+            putExtra("flash", rule.flash)
+            putExtra("ramp", rule.rampVolume)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pi = PendingIntent.getActivity(

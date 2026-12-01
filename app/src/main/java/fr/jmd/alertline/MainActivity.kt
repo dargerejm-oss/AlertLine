@@ -68,7 +68,15 @@ class MainActivity : Activity() {
         body.addView(perms)
 
         body.addView(
-            Ui.button(this, "+  AJOUTER UNE ALERTE", Ui.GREEN, 20f) {
+            Ui.button(this, "🎤  DICTER UNE ALERTE", Ui.BLUE, 20f) { startVoice() },
+            LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10) }
+        )
+        body.addView(
+            Ui.button(this, "✍  ÉCRIRE UNE PHRASE", Ui.BLUE, 17f) { askPhrase("") },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { topMargin = d(6) }
+        )
+        body.addView(
+            Ui.button(this, "+  AJOUTER UNE ALERTE (à la main)", Ui.GREEN, 18f) {
                 startActivity(Intent(this, EditActivity::class.java))
             },
             LinearLayout.LayoutParams(MATCH, d(68)).apply { topMargin = d(10); bottomMargin = d(10) }
@@ -279,8 +287,10 @@ class MainActivity : Activity() {
             card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)}$where : « ${rule.match} »", 17f))
             card.addView(Ui.label(this, "${rule.daysLabel()}  ·  ${rule.timeLabel()}", 17f))
             card.addView(Ui.label(this,
-                "Alarme dès ${rule.threshold} notifications  ·  Son ${if (rule.sound) "✔" else "✘"}  ·  " +
-                        "Écran ${if (rule.visual) "✔" else "✘"}", 15f, Ui.GRAY))
+                "Alarme dès ${rule.threshold} notifications", 15f, Ui.GRAY))
+            card.addView(Ui.label(this,
+                "Son ${if (rule.sound) "✔" else "✘"}  ·  Vibration ${if (rule.vibrate) "✔" else "✘"}  ·  " +
+                        "Écran ${if (rule.visual) "✔" else "✘"}  ·  Flash ${if (rule.flash) "✔" else "✘"}", 15f, Ui.GRAY))
 
             // Compteur du jour
             val barColor = when {
@@ -381,6 +391,56 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Diagnostic")
             .setMessage(head + body)
             .setPositiveButton("OK", null).show()
+    }
+
+    private val REQ_VOICE = 21
+
+    /** Dictée : l'écran de reconnaissance vocale de Google s'ouvre, on dit la phrase. */
+    private fun startVoice() {
+        val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Dites votre alerte…")
+        try { startActivityForResult(i, REQ_VOICE) } catch (e: Exception) { askPhrase("") }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE && resultCode == RESULT_OK) {
+            val said = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (said.isNotBlank()) understand(said)
+        }
+    }
+
+    /** Taper (ou corriger) la phrase, par exemple : « préviens-moi quand j'ai un message de Paul sur LINE ». */
+    private fun askPhrase(initial: String) {
+        val et = android.widget.EditText(this).apply {
+            setText(initial); hint = "ex. mail de Paul, ou 20 messages du groupe pétanque le lundi"
+            textSize = 18f; setPadding(d(16), d(12), d(16), d(12))
+        }
+        AlertDialog.Builder(this).setTitle("Décrivez l'alerte")
+            .setView(et)
+            .setPositiveButton("COMPRENDRE") { _, _ -> understand(et.text.toString()) }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    /** Analyse la phrase, montre ce qui a été compris, puis ouvre l'écran de l'alerte déjà rempli. */
+    private fun understand(text: String) {
+        val r = PhraseParser.parse(text, Rule.smsPackage(this))
+        val msg = "Vous avez dit :\n« $text »\n\nJ'ai compris :\n" + PhraseParser.describe(this, r)
+        AlertDialog.Builder(this).setTitle("Alerte comprise")
+            .setMessage(msg)
+            .setPositiveButton("VOIR ET ENREGISTRER") { _, _ ->
+                startActivity(Intent(this, EditActivity::class.java)
+                    .putExtra("prefill_match", r.match).putExtra("prefill_app", r.app)
+                    .putExtra("prefill_scope", r.scope).putExtra("prefill_threshold", r.threshold)
+                    .putExtra("prefill_days", r.days).putExtra("prefill_start", r.startMin)
+                    .putExtra("prefill_end", r.endMin).putExtra("prefill_name", r.name))
+            }
+            .setNeutralButton("Corriger le texte") { _, _ -> askPhrase(text) }
+            .setNegativeButton("Redire") { _, _ -> startVoice() }
+            .show()
     }
 
     private fun showAlarmLog() {

@@ -14,7 +14,7 @@ android {
         // numéro de fabrication = numéro de la fabrication GitHub (sert à la mise à jour automatique)
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = maxOf(2, build)
-        versionName = "1.7"
+        versionName = "1.8"
         buildConfigField("int", "BUILD_NUMBER", "$build")
     }
 
