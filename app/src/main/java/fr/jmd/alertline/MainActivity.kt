@@ -92,6 +92,12 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
         body.addView(
+            Ui.button(this, "📊  VUE SEMAINE", Ui.BLUE, 16f) {
+                startActivity(Intent(this, WeekActivity::class.java))
+            },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, "🔔  ALARMES DÉCLENCHÉES", Ui.GRAY, 16f) { showAlarmLog() },
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
