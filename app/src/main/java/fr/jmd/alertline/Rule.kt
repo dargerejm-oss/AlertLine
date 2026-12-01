@@ -353,6 +353,12 @@ object Store {
     fun summaryOn(ctx: Context): Boolean = prefs(ctx).getBoolean("summary_on", false)
     fun setSummaryOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("summary_on", on).apply() }
 
+    /** Anniversaires du carnet d'adresses (notification à 9 h) et renfort des notifications Facebook. */
+    fun birthdayOn(ctx: Context): Boolean = prefs(ctx).getBoolean("birthday_on", false)
+    fun setBirthdayOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("birthday_on", on).apply() }
+    fun fbBirthdayOn(ctx: Context): Boolean = prefs(ctx).getBoolean("fb_birthday_on", false)
+    fun setFbBirthdayOn(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("fb_birthday_on", on).apply() }
+
     fun dayOf(t: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = t }
         return "%04d%02d%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))

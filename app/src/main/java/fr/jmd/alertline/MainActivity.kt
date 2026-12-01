@@ -155,6 +155,7 @@ class MainActivity : Activity() {
         h.post(tick)
         Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
         if (Store.summaryOn(this)) Summary.schedule(this)
+        if (Store.birthdayOn(this) && Birthday.hasPermission(this)) Birthday.schedule(this)
     }
 
     override fun onPause() {
@@ -491,7 +492,10 @@ class MainActivity : Activity() {
             "🏖 Mode vacances : " + if (Store.paused(this)) "EN COURS (toucher pour changer)" else "désactivé",
             "📲 Écran déjà allumé : " + if (Store.softWhenAwake(this)) "bannière seule" else "alarme complète",
             "🌙 Résumé du soir (20 h) : " + if (Store.summaryOn(this)) "activé" else "désactivé",
-            "📌 Mettre « Dicter une alerte » sur l'écran d'accueil"
+            "📌 Mettre « Dicter une alerte » sur l'écran d'accueil",
+            "🎂 Anniversaires de mes contacts (9 h) : " + if (Store.birthdayOn(this)) "activé" else "désactivé",
+            "🎂 Renforcer les anniversaires Facebook : " + if (Store.fbBirthdayOn(this)) "activé" else "désactivé",
+            "🎂 Voir les prochains anniversaires"
         )
         AlertDialog.Builder(this).setTitle("Réglages")
             .setItems(items) { _, i ->
@@ -505,9 +509,44 @@ class MainActivity : Activity() {
                         settingsDialog()
                     }
                     3 -> pinDictate()
+                    4 -> toggleBirthday()
+                    5 -> { Store.setFbBirthdayOn(this, !Store.fbBirthdayOn(this)); settingsDialog() }
+                    6 -> AlertDialog.Builder(this).setTitle("Prochains anniversaires")
+                        .setMessage(Birthday.describeUpcoming(this)).setPositiveButton("OK", null).show()
                 }
             }
             .setNegativeButton("Fermer", null).show()
+    }
+
+    /** Active ou coupe les anniversaires (demande l'accès aux contacts la première fois). */
+    private fun toggleBirthday() {
+        if (Store.birthdayOn(this)) {
+            Store.setBirthdayOn(this, false); Birthday.cancel(this); settingsDialog(); return
+        }
+        if (!Birthday.hasPermission(this)) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 2)
+            return
+        }
+        enableBirthday()
+    }
+
+    private fun enableBirthday() {
+        Store.setBirthdayOn(this, true)
+        Birthday.schedule(this)
+        val n = Birthday.people(this).size
+        android.widget.Toast.makeText(this,
+            if (n == 0) "Activé, mais aucun anniversaire trouvé dans vos contacts."
+            else "Activé : $n anniversaires trouvés dans vos contacts.", android.widget.Toast.LENGTH_LONG).show()
+        settingsDialog()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) enableBirthday()
+            else android.widget.Toast.makeText(this, "Sans l'accès aux contacts, les anniversaires ne peuvent pas être lus.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pickVacation() {

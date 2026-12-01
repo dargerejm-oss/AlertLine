@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -65,6 +66,7 @@
 
         <receiver android:name=".SnoozeReceiver" android:exported="false" />
         <receiver android:name=".SummaryReceiver" android:exported="false" />
+        <receiver android:name=".BirthdayReceiver" android:exported="false" />
 
         <service
             android:name=".LineNotificationListener"

@@ -31,6 +31,11 @@ class LineNotificationListener : NotificationListenerService() {
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
         val haystack = "$title $text $big"
         Store.addRaw(this, sbn.packageName, title, "$text $big")
+        // Anniversaire annoncé par Facebook : on le renforce par une notification bien visible
+        if (sbn.packageName.startsWith("com.facebook") && Store.fbBirthdayOn(this)) {
+            val n = Rule.normalize("$title $text")
+            if (n.contains("anniversaire") || n.contains("birthday")) Birthday.notifyFacebook(this, title, text)
+        }
         val uniqueKey = "${sbn.key}#${sbn.postTime}"
 
         val seen = Store.seenKeys(this)
