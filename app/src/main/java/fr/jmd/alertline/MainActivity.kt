@@ -79,6 +79,10 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
         )
         body.addView(
+            Ui.button(this, "🔄  VÉRIFIER LES MISES À JOUR", Ui.GREEN, 16f) { Updater.check(this, manual = true) },
+            LinearLayout.LayoutParams(MATCH, d(56)).apply { bottomMargin = d(6) }
+        )
+        body.addView(
             Ui.button(this, "❓  MODE D'EMPLOI", Ui.BLUE, 16f) {
                 startActivity(Intent(this, HelpActivity::class.java))
             },
@@ -90,12 +94,12 @@ class MainActivity : Activity() {
         body.addView(list)
 
         setContentView(scroll)
-        Updater.check(this)
     }
 
     override fun onResume() {
         super.onResume()
         h.post(tick)
+        Updater.check(this)   // à chaque retour dans l'appli, au plus une fois par heure
     }
 
     override fun onPause() {

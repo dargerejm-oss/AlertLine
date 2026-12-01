@@ -16,8 +16,24 @@ import java.net.URL
 object Updater {
     private const val API = "https://api.github.com/repos/dargerejm-oss/AlertLine/releases/latest"
 
-    /** Vérifie en arrière-plan (sans bloquer l'écran), puis affiche la proposition si besoin. */
-    fun check(activity: Activity) {
+    private const val PREFS = "alertline"
+    private const val KEY_LAST = "upd_last_check"
+    private const val MIN_GAP_MS = 60L * 60L * 1000L   // vérification automatique au plus une fois par heure
+
+    /**
+     * Vérifie en arrière-plan (sans bloquer l'écran), puis affiche la proposition si besoin.
+     * manual = true : lancée par le bouton ; ignore la limite d'une heure et annonce le résultat.
+     */
+    fun check(activity: Activity, manual: Boolean = false) {
+        val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+        if (!manual) {
+            val last = prefs.getLong(KEY_LAST, 0L)
+            if (System.currentTimeMillis() - last < MIN_GAP_MS) return
+        }
+        prefs.edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
+        fun say(msg: String) = activity.runOnUiThread {
+            if (!activity.isFinishing) android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
         Thread {
             try {
                 val conn = (URL(API).openConnection() as HttpURLConnection).apply {
@@ -29,7 +45,10 @@ object Updater {
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 val tag = json.optString("tag_name")                       // ex. "v5"
                 val latest = tag.removePrefix("v").toIntOrNull() ?: return@Thread
-                if (latest <= BuildConfig.BUILD_NUMBER) return@Thread
+                if (latest <= BuildConfig.BUILD_NUMBER) {
+                    if (manual) say("Tu as déjà la dernière version d'AlertLine.")
+                    return@Thread
+                }
                 val assets = json.optJSONArray("assets") ?: return@Thread
                 var url: String? = null
                 for (i in 0 until assets.length()) {
@@ -50,7 +69,8 @@ object Updater {
                         .show()
                 }
             } catch (e: Exception) {
-                // pas de réseau ou autre souci : on ne dérange pas l'utilisateur
+                // pas de réseau ou autre souci : silencieux, sauf si l'utilisateur a demandé la vérification
+                if (manual) say("Impossible de vérifier pour le moment (connexion ?).")
             }
         }.start()
     }
