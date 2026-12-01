@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.LinearLayout
 import java.util.Calendar
 
 /** Vérifie qu'une alerte est complète et qu'elle SONNERA vraiment, puis l'explique en clair. */
@@ -89,24 +90,63 @@ object Verify {
         return out
     }
 
-    /** Affiche le verdict. onClose est appelé quand on ferme la fenêtre. */
+    private fun icon(level: Int) = when (level) { 2 -> "❌"; 1 -> "⚠️"; else -> "✅" }
+
+    /** Affiche le tableau final : verdict, récapitulatif de l'alerte, puis chaque contrôle avec son icône. */
     fun show(act: Activity, r: Rule, onClose: (() -> Unit)? = null) {
         val list = checks(act, r)
         val errors = list.count { it.level == 2 }
         val warns = list.count { it.level == 1 }
-        val title = when {
-            errors > 0 -> "❌ Alerte créée, mais elle NE SONNERA PAS"
-            warns > 0 -> "⚠ Alerte créée — $warns point(s) à vérifier"
-            else -> "✅ Alerte créée : tout est bon"
+        val (title, color) = when {
+            errors > 0 -> "❌  Elle NE SONNERA PAS" to Ui.RED
+            warns > 0 -> "⚠️  À vérifier ($warns point${if (warns > 1) "s" else ""})" to Ui.ORANGE
+            else -> "✅  Tout est bon" to Ui.GREEN
         }
-        val body = list.sortedByDescending { it.level }.joinToString("\n\n") {
-            (when (it.level) { 2 -> "❌ "; 1 -> "⚠ "; else -> "✅ " }) + it.text
+        fun dp(v: Int) = Ui.dp(act, v)
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+
+        // Bandeau de verdict
+        col.addView(Ui.label(act, title, 24f, android.graphics.Color.WHITE, true).apply {
+            background = Ui.rounded(act, color, 0f); setPadding(dp(18), dp(18), dp(18), dp(18))
+        })
+
+        val body = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)) }
+        col.addView(body)
+
+        // Tableau récapitulatif
+        fun row(label: String, value: String) {
+            val line = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, dp(5)) }
+            line.addView(Ui.label(act, label, 15f, Ui.GRAY, true), LinearLayout.LayoutParams(0, ViewGroupWrap, 2f))
+            line.addView(Ui.label(act, value, 16f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroupWrap, 3f))
+            body.addView(line)
         }
-        AlertDialog.Builder(act).setTitle(title).setMessage(body)
+        body.addView(Ui.label(act, r.name, 20f, Ui.TEXT, true))
+        row("Appli", Rule.appLabel(act, r.app))
+        row("Surveille", "« ${r.match} »")
+        row("Quand", (if (r.days == 0b1111111) "Tous les jours" else r.daysLabel()) + ", " +
+                (if (r.startMin == 0 && r.endMin == 24 * 60) "24 h/24" else r.timeLabel()))
+        row("Alarme dès", if (r.threshold <= 1) "le 1er message" else "${r.threshold} notifications")
+        row("Prévenu par", listOfNotNull("🔊".takeIf { r.sound }, "📳".takeIf { r.vibrate }, "💡".takeIf { r.visual },
+            "🔦".takeIf { r.flash }, "🗣".takeIf { r.readAloud }).joinToString(" ").ifEmpty { "—" })
+
+        // Contrôles : les problèmes d'abord
+        body.addView(Ui.label(act, "Contrôles", 18f, Ui.BLUE, true).apply { setPadding(0, dp(14), 0, dp(4)) })
+        for (c in list.sortedByDescending { it.level }) {
+            val line = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, dp(5)) }
+            line.addView(android.widget.TextView(act).apply { text = icon(c.level); textSize = 20f; setPadding(0, 0, dp(10), 0) })
+            line.addView(Ui.label(act, c.text, 15f, when (c.level) { 2 -> Ui.RED; 1 -> Ui.ORANGE; else -> Ui.TEXT }, c.level > 0),
+                LinearLayout.LayoutParams(0, ViewGroupWrap, 1f))
+            body.addView(line)
+        }
+
+        val scroll = android.widget.ScrollView(act).apply { addView(col) }
+        AlertDialog.Builder(act).setView(scroll)
             .setPositiveButton("OK") { _, _ -> }
             .setNeutralButton("TESTER L'ALARME") { _, _ -> Alarm.fire(act, r, r.threshold) }
             .setNegativeButton("RÉGLAGES XIAOMI") { _, _ -> act.startActivity(Intent(act, XiaomiActivity::class.java)) }
             .setOnDismissListener { onClose?.invoke() }
             .show()
     }
+
+    private const val ViewGroupWrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 }

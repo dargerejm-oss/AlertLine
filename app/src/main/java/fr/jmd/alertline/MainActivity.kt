@@ -25,6 +25,7 @@ import java.util.Calendar
 class MainActivity : Activity() {
 
     private lateinit var perms: LinearLayout
+    private lateinit var dash: LinearLayout
     private lateinit var list: LinearLayout
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -66,6 +67,8 @@ class MainActivity : Activity() {
 
         perms = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(perms)
+        dash = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(dash)
 
         body.addView(
             Ui.button(this, "🎤  DICTER UNE ALERTE", Ui.BLUE, 20f) { startVoice() },
@@ -251,8 +254,37 @@ class MainActivity : Activity() {
 
     // ---------- Liste des alertes ----------
 
+    /** Bandeau du haut : l'état de TOUTES les alertes, lisible d'un coup d'œil. */
+    private fun refreshDash() {
+        dash.removeAllViews()
+        val rules = Store.rules(this).filter { it.enabled }
+        if (rules.isEmpty()) return
+        val levels = rules.map { r -> Verify.checks(this, r).maxOf { it.level } }
+        val bad = levels.count { it == 2 }
+        val warn = levels.count { it == 1 }
+        val (text, color) = when {
+            Store.paused(this) -> "🏖 Mode vacances : aucune alarme" to Ui.ORANGE
+            bad > 0 -> "❌ $bad alerte(s) ne sonneront PAS" to Ui.RED
+            warn > 0 -> "⚠ $warn alerte(s) à vérifier" to Ui.ORANGE
+            else -> "✅ Tout est prêt : ${rules.size} alerte(s) surveillent" to Ui.GREEN
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.rounded(this@MainActivity, color, 18f)
+            setPadding(d(16), d(14), d(16), d(14))
+        }
+        box.addView(Ui.label(this, text, 20f, Color.WHITE, true))
+        val today = Store.today()
+        for ((i, r) in rules.withIndex()) {
+            val icon = when (levels[i]) { 2 -> "❌"; 1 -> "⚠️"; else -> "✅" }
+            box.addView(Ui.label(this, "$icon  ${r.name}  —  ${Store.count(this, r.id, today)} / ${r.threshold} aujourd'hui", 15f, Color.WHITE))
+        }
+        dash.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(8) })
+    }
+
     private fun refresh() {
         refreshPerms()
+        refreshDash()
         list.removeAllViews()
         val today = Store.today()
         val now = Calendar.getInstance()
@@ -275,8 +307,16 @@ class MainActivity : Activity() {
             val active = rule.isActiveAt(now)
             val card = Ui.card(this)
 
-            // Titre + interrupteur
+            val level = Verify.checks(this, rule).maxOf { it.level }
+
+            // Pastille de vérification (toucher = tableau détaillé) + nom + interrupteur
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(android.widget.TextView(this).apply {
+                text = when (level) { 2 -> "❌"; 1 -> "⚠️"; else -> "✅" }
+                textSize = 30f
+                setPadding(0, 0, d(10), 0)
+                setOnClickListener { Verify.show(this@MainActivity, rule) }
+            })
             top.addView(Ui.label(this, rule.name, 22f, Ui.TEXT, true), LinearLayout.LayoutParams(0, WRAP, 1f))
             val sw = Switch(this).apply {
                 isChecked = rule.enabled
@@ -293,20 +333,45 @@ class MainActivity : Activity() {
             // Statut
             val (chipText, chipColor) = when {
                 !rule.enabled -> "DÉSACTIVÉE" to Ui.GRAY
+                level == 2 -> "NE SONNERA PAS — toucher ❌" to Ui.RED
                 active -> "● SURVEILLANCE EN COURS" to Ui.GREEN
                 else -> "En attente (hors jours / heures)" to Ui.ORANGE
             }
             card.addView(Ui.chip(this, chipText, chipColor),
                 LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(6); bottomMargin = d(8) })
 
+            // Qui : icône de l'appli + « appli · mot »
+            val appLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            Rule.appIcon(this, rule.app)?.let { icon ->
+                appLine.addView(android.widget.ImageView(this).apply { setImageDrawable(icon) },
+                    LinearLayout.LayoutParams(d(30), d(30)).apply { rightMargin = d(10) })
+            }
             val where = if (rule.scope == Rule.SCOPE_PARTOUT) "" else " (${Rule.scopeLabel(rule.scope)})"
-            card.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)}$where : « ${rule.match} »", 17f))
-            card.addView(Ui.label(this, "${rule.daysLabel()}  ·  ${rule.timeLabel()}", 17f))
-            card.addView(Ui.label(this,
-                "Alarme dès ${rule.threshold} notifications", 15f, Ui.GRAY))
-            card.addView(Ui.label(this,
-                "Son ${if (rule.sound) "✔" else "✘"}  ·  Vibration ${if (rule.vibrate) "✔" else "✘"}  ·  " +
-                        "Écran ${if (rule.visual) "✔" else "✘"}  ·  Flash ${if (rule.flash) "✔" else "✘"}", 15f, Ui.GRAY))
+            appLine.addView(Ui.label(this, "${Rule.appLabel(this, rule.app)}$where : « ${rule.match} »", 17f, Ui.TEXT, true),
+                LinearLayout.LayoutParams(0, WRAP, 1f))
+            card.addView(appLine)
+
+            // Quand et à partir de combien : trois pastilles
+            val daysText = if (rule.days == 0b1111111) "Tous les jours" else rule.daysLabel()
+            val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            chips.addView(Ui.chip(this, "📅 $daysText", Ui.GRAY),
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = d(8) })
+            card.addView(chips, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(8) })
+            val chips2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            chips2.addView(Ui.chip(this, "🕒 ${if (rule.startMin == 0 && rule.endMin == 24 * 60) "24 h/24" else rule.timeLabel()}", Ui.GRAY),
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = d(8) })
+            chips2.addView(Ui.chip(this, "🎯 dès ${rule.threshold}", Ui.BLUE), LinearLayout.LayoutParams(WRAP, WRAP))
+            card.addView(chips2, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(6) })
+
+            // Comment : icônes allumées / éteintes
+            val means = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            means.addView(Ui.label(this, "Prévenu par :", 14f, Ui.GRAY), LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = d(10) })
+            fun mean(icon: String, on: Boolean) = means.addView(android.widget.TextView(this).apply {
+                text = icon; textSize = 24f; alpha = if (on) 1f else 0.18f; setPadding(0, 0, d(12), 0)
+            })
+            mean("🔊", rule.sound); mean("📳", rule.vibrate); mean("💡", rule.visual)
+            mean("🔦", rule.flash); mean("🗣", rule.readAloud)
+            card.addView(means, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(8); bottomMargin = d(8) })
 
             // Compteur du jour
             val barColor = when {
